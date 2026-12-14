@@ -8,7 +8,7 @@ import java.util.stream.IntStream;
  * the CPU into a small equirectangular RGBA8 map in the stars' frame (galaxy.glsl galaxyMapCoord's layout of AnimeStarMath.skyDir):
  * r the square root of the band's glow over ANIME_MAP_SCALE, g the fine dust stars' density 0..1, b the clump field 0..1 (2026-11-17: where
  * the small and big stars gather or thin out over the whole sky, so they do not spread evenly; AnimeStarMath.ANIME_CLUMP_*). Baked on the common pool the first
- * time the anime stars are wanted (start, well under a second); until it is uploaded the composite draws the stars without the band.
+ * time the anime stars are wanted (start(), well under a second); until it is uploaded the composite draws the stars without the band.
  * <p>
  * THE BAND: a broad soft great circle (latitude b from its pole, longitude
  * l from a brighter part), wider and brighter around that part; soft clouds (value-noise fBm, GalaxyMap.fbm, stretched along the band)

@@ -14,7 +14,7 @@ public final class LooseUniformWriter {
     private final VulkanShaderMeta meta;
     private final ByteBuffer buffer;
     /**
-     * 2026-11-21: buffer's view, kept. A new duplicate every push and upload was 3% of the render thread's
+     * 2026-11-21: buffer()'s view, kept. A new duplicate every push and upload was 3% of the render thread's
      * garbage; every caller copies the block at once (vkCmdPushConstants, the upload stream), so one view a writer serves them all.
      */
     private final ByteBuffer view;

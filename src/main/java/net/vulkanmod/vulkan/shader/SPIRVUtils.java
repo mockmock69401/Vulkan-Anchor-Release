@@ -416,7 +416,7 @@ public class SPIRVUtils {
 
     /**
      * 2026-10-31: frees an include result's name, content and itself by
-     * their addresses. ShadercIncludeResult's source_name and content scan for a terminating 0 (memByteBufferNT1), and the
+     * their addresses. ShadercIncludeResult's source_name() and content() scan for a terminating 0 (memByteBufferNT1), and the
      * content has none: the scan ran past it, now and then into an unmapped page (strlen64NT1 while the shaders were rebuilt).
      */
     static void releaseIncludeResult(long includeResult, java.util.function.LongConsumer free) {

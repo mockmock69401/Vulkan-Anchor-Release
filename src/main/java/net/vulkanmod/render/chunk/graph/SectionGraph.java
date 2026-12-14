@@ -63,7 +63,7 @@ public class SectionGraph {
 
     /**
      * 2026-10-31: the block holding the camera's position. Mods that move the camera
-     * by overriding Camera.getPosition only (Bosses Rise's cinematics) leave getBlockPosition at the player's block; the search
+     * by overriding Camera.getPosition() only (Bosses Rise's cinematics) leave getBlockPosition() at the player's block; the search
      * started there, beside and behind the cinematic camera, and the frustum rejected it.
      */
     static BlockPos cameraBlock(Vec3 position) {
