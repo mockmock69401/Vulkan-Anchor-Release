@@ -82,8 +82,7 @@ const float UPSAMPLE_NORMAL_POWER = 8.0;
 //FoliageMarker's alpha marks in the 8-bit main colour: plant quads and light sources (round(alpha*255))
 const int PLANT_ALPHA_CODE = 254;
 const int EMISSIVE_ALPHA_CODE = 253;
-//2026-10-28: FoliageMarker.ORE_ALPHA (an ore's quads; lit as any block, the composite adds its specks' glow)
-const int ORE_ALPHA_CODE = 252;
+//252 is free since 2026-12-14 (it was the ore mark, whose specks glowed in the composite)
 //2026-10-28: FoliageMarker.EMISSIVE_FLUID_ALPHA (a light-emitting fluid: a light source with a stronger glow)
 const int EMISSIVE_FLUID_ALPHA_CODE = 251;
 //2026-10-29: FoliageMarker.METAL_ALPHA and POLISHED_ALPHA (smooth blocks: blockreflect.glsl's highlights and reflections)

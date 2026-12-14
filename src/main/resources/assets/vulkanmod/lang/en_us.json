@@ -282,8 +282,6 @@
   "vulkanmod.visuals.light_reach.tooltip": "How far light from torches, lamps and held lights reaches; 100 is vanilla",
   "vulkanmod.visuals.block_glow": "Block Glow",
   "vulkanmod.visuals.block_glow.tooltip": "Lava, magma, glowstone and other light blocks glow brighter, and the bloom spreads their light. 0 keeps vanilla's brightness",
-  "vulkanmod.visuals.ore_glow": "Ore Glow",
-  "vulkanmod.visuals.ore_glow.tooltip": "Nether quartz ore's white specks glow faintly, even in the dark. 0 leaves it like any other block",
   "vulkanmod.visuals.held_light": "Held Light",
   "vulkanmod.visuals.held_light.tooltip": "A torch or lantern in your hand lights the blocks around you",
   "vulkanmod.visuals.pbr": "PBR Materials",
