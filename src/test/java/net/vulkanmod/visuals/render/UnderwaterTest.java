@@ -328,10 +328,19 @@ class UnderwaterTest {
         assertEquals(UnderwaterUniforms.NIGHT_LIGHT * 0.5f, PostMath.luminance(mid[0], mid[1], mid[2]), 1e-4f);
         float[] rain = UnderwaterUniforms.compute(DEFAULT, frame(NOON, 1, AtmosphereFrame.CameraFluid.WATER), SERIAL, true, 6.3f, 1, true).light();
         assertEquals(noonL * (1 - UnderwaterUniforms.RAIN_DIM), PostMath.luminance(rain[0], rain[1], rain[2]), 0.02f);
-        //A capped column (no open surface): no window, the light by the camera's sky light
+        //A capped column (no open surface): no window, the light by the camera's sky light, never below CAVE_LIGHT_FLOOR (2026-12-14: a
+        // flooded cave a dozen blocks in was near black)
         UnderwaterUniforms.Values cave = UnderwaterUniforms.compute(DEFAULT, noon, SERIAL, true, 0, 0.25f, false);
         assertEquals(0f, cave.surfaceUp(), 0f);
-        for (int i = 0; i < 3; i++) assertEquals(wet.light()[i] * 0.25f, cave.light()[i], 1e-5f);
+        float share = UnderwaterUniforms.CAVE_LIGHT_FLOOR + (1 - UnderwaterUniforms.CAVE_LIGHT_FLOOR) * 0.25f;
+        for (int i = 0; i < 3; i++) assertEquals(wet.light()[i] * share, cave.light()[i], 1e-5f);
+        float[] dark = UnderwaterUniforms.compute(DEFAULT, noon, SERIAL, true, 0, 0, false).light();
+        for (int i = 0; i < 3; i++) assertEquals(wet.light()[i] * UnderwaterUniforms.CAVE_LIGHT_FLOOR, dark[i], 1e-5f, "no sky light: the floor");
+        float[] lit = UnderwaterUniforms.compute(DEFAULT, noon, SERIAL, true, 0, 1, false).light();
+        for (int i = 0; i < 3; i++) assertEquals(wet.light()[i], lit[i], 1e-5f, "full sky light: the open water's");
+        for (float sky = 0; sky < 1; sky += 0.0625f) {
+            assertTrue(UnderwaterUniforms.caveAccess(sky + 0.0625f) > UnderwaterUniforms.caveAccess(sky), "darker inward, never brighter");
+        }
         //Without sky light no sky for the window (the composite then shows vanilla's pixel)
         assertEquals(AtmosphereMath.ATMOSPHERE_NONE, AtmosphereMath.Atmosphere.of(UnderwaterUniforms.compute(DEFAULT, noon, SERIAL, false, 3, 1, true).air()).mode(), 0f);
         //Another frame's: off
