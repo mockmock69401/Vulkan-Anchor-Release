@@ -697,8 +697,7 @@ public class VisualsConfig {
     public int blockLightColour = 70;
     /** 2026-10-28: how much light sources' bright texels glow (lava, magma, glowstone...; slot 33 .x); 0 is vanilla's brightness. */
     public int blockGlow = 100;
-    /** 2026-10-28: how much ores' specks glow (slot 33 .y); 2026-10-29 nether quartz ore only. 0 leaves it as any block. */
-    public int oreGlow = 100;
+    //2026-12-14: the ore glow (oreGlow, nether quartz ore's specks) is gone; read() ignores it in an older file
     /**
      * 2026-11-24: how far block
      * light reaches (torches, lamps, the held light), percent: 100 is vanilla's; less falls off sooner and burns brighter right at the

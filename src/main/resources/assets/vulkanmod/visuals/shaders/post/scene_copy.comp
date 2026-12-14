@@ -146,7 +146,7 @@ layout(location = 30) uniform vec4 borderFog;
 // strength on the sky-lit light (the light colour setting x the night)
 layout(location = 31) uniform vec4 blockLightColour;
 layout(location = 32) uniform vec4 moonLightColour;
-//2026-10-28, clean LightingUniforms: x the block glow, y the ore glow settings
+//2026-10-28, clean LightingUniforms: x the block glow setting, z the block reflections (y, the ore glow until 2026-12-14, is 0)
 layout(location = 33) uniform vec4 glowParams;
 //2026-10-31: the held light: the eye this frame relative to the light volume's camera block corner, w the held level (HeldLightSystem)
 layout(location = 34) uniform vec4 heldEye;
@@ -403,13 +403,8 @@ const float BLOCK_LIGHT_KNEE = 0.62;
 const float BLOCK_LIGHT_GAIN_MAX = 16.0;
 //2026-10-28: a light source's texel is multiplied by up to
 // 1 + LIGHT_GLOW_GAIN x the block glow where its brightest channel (display) passes LIGHT_GLOW_LOW..LIGHT_GLOW_HIGH, so lava, magma's
-// cracks and glowstone reach the tone curve's shoulder (yellower) and the bloom. An ore's specks add ORE_GLOW_LEVEL of their
-// full-bright colour (the face's vanilla shade divided out, so every face glows alike) x the ore glow, whatever light reaches them.
-// A speck is told from its host stone by the ore's own pixels about ORE_HOST_BLOCKS of a block around it (eight, the median of
-// their vanilla colours: they share the light and the face shade): ORE_CONTRAST_LOW..HIGH times as bright (quartz in netherrack),
-// or ORE_SAT_LOW..HIGH more saturated (iron, copper, gold, redstone, lapis in stone). 2026-10-28 (in game: white outlines around
-// coal, redstone and nether gold, iron dark, copper and lower faces dull): the median, not the darkest, so stone beside a dark
-// speck is no speck; saturation, not chroma, which the face shade scales
+// cracks and glowstone reach the tone curve's shoulder (yellower) and the bloom. (The ores' own speck glow, nether quartz ore only from
+// 2026-10-29)
 const float LIGHT_GLOW_GAIN = 3.0;
 const float LIGHT_GLOW_LOW = 0.3;
 const float LIGHT_GLOW_HIGH = 0.8;
@@ -421,25 +416,9 @@ const float FLUID_GLOW_SCALE = 2.0;
 // bark and the lantern's frame reach 0.77, their fire 0.76..1. A light-emitting fluid (lava) is light all over
 const float LIGHT_SOURCE_LOW = 0.78;
 const float LIGHT_SOURCE_HIGH = 0.92;
-const float ORE_GLOW_LEVEL = 0.8;
-const float ORE_CONTRAST_LOW = 2.0;
-const float ORE_CONTRAST_HIGH = 3.0;
-const float ORE_SAT_LOW = 0.15;
-const float ORE_SAT_HIGH = 0.3;
-//2026-10-28 (in game, close: iron's grey rims and redstone's pink highlights went white): the brightness rule only where the host is
-// coloured (netherrack, its median saturation ORE_HOST_SAT_LOW..HIGH); in grey stone and deepslate a speck is told by its colour
-const float ORE_HOST_SAT_LOW = 0.2;
-const float ORE_HOST_SAT_HIGH = 0.4;
-const float ORE_HOST_MIN = 0.02;
-//A pixel whose brightest channel (display) is below this is too dark to tell (a few 8-bit steps): no speck
-const float ORE_VALUE_MIN = 0.03;
-const float ORE_HOST_BLOCKS = 0.3;
-const float ORE_HOST_STEP_MAX = 16.0;
-//The face shade divided out is never taken below this
-const float ORE_SHADE_MIN = 0.2;
-//Without the albedo an ore's colour is vanilla's over vanilla's lightmap, only where the lightmap (display, brightest channel) is at
-// least this: in the dark vanilla's colour is a few 8-bit steps and tells no speck from its host
-const float ORE_LIGHTMAP_MIN = 0.15;
+//Without the albedo a light source's colour is vanilla's over vanilla's lightmap, the lightmap (display) taken no lower than this
+// (2026-12-14: was ORE_LIGHTMAP_MIN, shared with the ores' glow)
+const float SOURCE_LIGHTMAP_MIN = 0.15;
 //Below this a lightmap difference counts as no light (the sky/block split)
 const float LIGHT_SPLIT_MIN = 0.00001;
 //skyLitShare: a channel's own sky/block split counts from LOW (linear light above the floor, a few 8-bit steps of a dim lightmap) and
@@ -536,74 +515,6 @@ float lightSourceShare(vec3 base, vec3 n) {
     return smoothstep(LIGHT_SOURCE_LOW, LIGHT_SOURCE_HIGH, max(base.r, max(base.g, base.b))/faceShadeDisplay(n));
 }
 
-//2026-10-28: a colour's saturation (display values), 0 grey .. 1 a pure hue; the face shade and the light's brightness leave it
-float saturation(vec3 c) {
-    float m = max(c.r, max(c.g, c.b));
-    return m > 0.0 ? (m - min(c.r, min(c.g, c.b)))/m : 0.0;
-}
-
-//2026-10-28: the lower median of the first n values
-float lowerMedian(float v[8], int n) {
-    int k = (n - 1)/2;
-    float best = v[0];
-    for (int i = 0; i < n; i++) {
-        int below = 0;
-        int same = 0;
-        for (int j = 0; j < n; j++) {
-            below += v[j] < v[i] ? 1 : 0;
-            same += v[j] == v[i] ? 1 : 0;
-        }
-        if (below <= k && below + same > k) {
-            best = v[i];
-        }
-    }
-    return best;
-}
-
-//2026-10-28: how much an ore pixel with vanilla colour own is a speck, against the ore's own pixels stride around it (straight and
-// diagonal; none: no speck)
-float oreSpeckAt(ivec2 p, ivec2 size, vec3 own, int stride) {
-    if (max(own.r, max(own.g, own.b)) < ORE_VALUE_MIN) {
-        return 0.0;
-    }
-    float lums[8];
-    float sats[8];
-    int n = 0;
-    for (int j = -1; j <= 1; j++) {
-        for (int i = -1; i <= 1; i++) {
-            if (i == 0 && j == 0) {
-                continue;
-            }
-            vec4 c = texelFetch(mainColour, clamp(p + stride*ivec2(i, j), ivec2(0), size - 1), 0);
-            if (alphaCode(c.a) == ORE_ALPHA_CODE) {
-                lums[n] = luminance(c.rgb);
-                sats[n] = saturation(c.rgb);
-                n++;
-            }
-        }
-    }
-    if (n == 0) {
-        return 0.0;
-    }
-    float contrast = luminance(own)/max(lowerMedian(lums, n), ORE_HOST_MIN);
-    float hostSat = lowerMedian(sats, n);
-    float satDiff = saturation(own) - hostSat;
-    return max(smoothstep(ORE_CONTRAST_LOW, ORE_CONTRAST_HIGH, contrast)*smoothstep(ORE_HOST_SAT_LOW, ORE_HOST_SAT_HIGH, hostSat),
-            smoothstep(ORE_SAT_LOW, ORE_SAT_HIGH, satDiff));
-}
-
-//2026-10-28: the pixels ORE_HOST_BLOCKS of a block covers at view distance dist (vanilla's projection), 1..ORE_HOST_STEP_MAX
-int oreHostStep(ivec2 size, float dist) {
-    float pixelsPerBlock = 0.5*float(size.y)/max(abs(invVanillaProj[1][1])*dist, 0.0001);
-    return int(clamp(ORE_HOST_BLOCKS*pixelsPerBlock, 1.0, ORE_HOST_STEP_MAX) + 0.5);
-}
-
-//2026-10-28: the light an ore texel adds (scene units) at the ore glow strength: its colour (display) with the face's vanilla shade
-// (bakedShade, linear) divided out, never above white
-vec3 oreGlow(vec3 base, float speck, float shade, float strength) {
-    vec3 full = min(vanillaToScene(base)/max(shade, ORE_SHADE_MIN), vanillaToScene(vec3(1.0)));
-    return full*ORE_GLOW_LEVEL*speck*max(strength, 0.0);
-}
 
 //Final fix R1: the look weight every added exposure is blended toward 1 by (W4's slot 29 .x)
 float lookWeight() {
@@ -1154,7 +1065,7 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
     float look = lookWeight();
     bool plant = isPlant(colour.a);
     bool emissive = isEmissive(colour.a);
-    bool ore = alphaCode(colour.a) == ORE_ALPHA_CODE;
+
     bool cloud = !fromLod && vanillaCloud(world, dir, dist);
     //The pixel's own normal, made as W5's pass makes it (lightingAt's normal); none for plants and clouds (2026-11-08: light sources have
     // one: their texels that are no light are lit as any block)
@@ -1178,13 +1089,12 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
     }
     float kind = passRan && !cloud ? lt.z : 0.0;
     bool water = kind > 0.0;
-    //2026-10-29 (audit): translucent terrain blends the alpha (a + dst(1 - a)), so over a marked block (a smooth block's 245/246, an
-    // ore's 252...) the code shifts into another mark's: gold under ice read as a light source. Where the lighting pass found a
+    //2026-10-29 (audit): translucent terrain blends the alpha (a + dst(1 - a)), so over a marked block (a smooth block's 245/246, a light
+    // source's 253...) the code shifts into another mark's: gold under ice read as a light source. Where the lighting pass found a
     // translucent surface, the block marks mean nothing
     if (kind != 0.0) {
         plant = false;
         emissive = false;
-        ore = false;
     }
     vec3 lightNormal = water ? vec3(0.0, 1.0, 0.0) : normalWorld;
     //The light levels at the surface: the light volume or the LOD light (unknown: full sky light, no block light, nothing relit)
@@ -1239,7 +1149,7 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
         if (hasAlbedo) {
             base = albedo;
         } else if (known) {
-            base = min(colour.rgb/max(lightmapDisplay(block, sky), vec3(ORE_LIGHTMAP_MIN)), vec3(1.0));
+            base = min(colour.rgb/max(lightmapDisplay(block, sky), vec3(SOURCE_LIGHTMAP_MIN)), vec3(1.0));
         }
         emission = emissiveFluid ? 1.0 : lightSourceShare(base, normalWorld);
     }
@@ -1447,8 +1357,7 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
 #endif
         }
     }
-    //2026-10-28: light sources glow (2026-11-08: their share that is light); an ore's specks add their own light (its albedo, or vanilla's
-    // colour over vanilla's lightmap)
+    //2026-10-28: light sources glow (2026-11-08: their share that is light)
     if (portalGlow > 1.0) {
         //Session 19: a nether portal's own surface glows (bloom spreads it); 2026-11-24: in the palette's own look (portallook.glsl)
         lit = endLightParams.z > 0.5 ? netherPortalLook(scene, portalFace.xy, portalFace.zw, dimensionParams.w, endLightParams.z, portalGlow)
@@ -1475,20 +1384,6 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
             } else if (alphaCode(colour.a) == FIRE_ALPHA_CODE) {
                 lit = mix(lit, netherFireLook(lit, colour.rgb, netherPos, dimensionParams.w), emission);
             }
-        }
-    } else if (ore && !cloud && !fromLod && glowParams.y > 0.0) {
-        vec3 base = colour.rgb;
-        bool readable = true;
-        if (hasAlbedo) {
-            base = albedo;
-        } else if (known) {
-            vec3 lmd = lightmapDisplay(block, sky);
-            readable = max(lmd.r, max(lmd.g, lmd.b)) >= ORE_LIGHTMAP_MIN;
-            base = min(colour.rgb/max(lmd, vec3(ORE_LIGHTMAP_MIN)), vec3(1.0));
-        }
-        if (readable) {
-            float speck = oreSpeckAt(p, size, colour.rgb, oreHostStep(size, dist));
-            lit += oreGlow(base, speck, bakedShade(normalWorld), glowParams.y);
         }
     }
     //2026-10-29: polished and metal blocks catch the sun's and the moon's light (blockreflect.glsl; block reflections 1 and 2, slot 33

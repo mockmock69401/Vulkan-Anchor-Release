@@ -14,7 +14,6 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BooleanOp;
@@ -104,8 +103,6 @@ public class BlockRenderer {
         FoliageMarker.setEmissive(blockState.getLightEmission() > 0);
         //The visuals (2026-11-24): whether it is a fire, whose light source's mark is its own (the Anime Nether's cel fire)
         FoliageMarker.setFire(FoliageMarker.isFire(blockState));
-        //The visuals (2026-10-28): whether it is nether quartz ore, whose specks glow (2026-10-29)
-        FoliageMarker.setOre(blockState.is(Blocks.NETHER_QUARTZ_ORE));
         //The visuals (2026-10-29): whether it is polished or metal, for the sun's highlight and the block reflections
         FoliageMarker.setSmooth(FoliageMarker.smoothKind(blockState));
         //The visuals (wind): whether its vertices sway, and how (session 20: a hanging block by its depth below its anchor)
@@ -114,7 +111,7 @@ public class BlockRenderer {
 
     public void renderBlock(BlockState blockState, BlockPos blockPos, Vector3f pos, TerrainBufferBuilder bufferBuilder,
                             BakedModel model, ModelData modelData, RenderType renderType) {
-        //The visuals' marks (glow, ore, smooth, sway) for this block's quads
+        //The visuals' marks (glow, fire, smooth, sway) for this block's quads
         setMarks(blockState, blockPos);
         this.pos = pos;
         this.blockPos = blockPos;

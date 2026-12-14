@@ -55,7 +55,7 @@ class BlockReflectionTest {
         //audit: under a translucent surface the blended alpha is no mark (gold under ice read as a light source)
         String copy = COPY.replace("\r\n", "\n");
         int kind = copy.indexOf("bool water = kind > 0.0;");
-        int reset = copy.indexOf("if (kind != 0.0) {\n        plant = false;\n        emissive = false;\n        ore = false;");
+        int reset = copy.indexOf("if (kind != 0.0) {\n        plant = false;\n        emissive = false;\n    }");
         assertTrue(kind > 0 && reset > kind, "the marks are cleared right after the kind");
         assertTrue(COPY.contains("&& kind == 0.0 && glowParams.z > 0.5 ? blockCodeClass("));
         assertTrue(COMP.contains("blockReflectClass(mark) > 0"));
@@ -99,12 +99,11 @@ class BlockReflectionTest {
     }
 
     @Test
-    void lightSourcesAndOresKeepTheirMarks() {
-        assertEquals(FoliageMarker.EMISSIVE_ALPHA, FoliageMarker.alpha(null, 1, true, false, FoliageMarker.POLISHED));
-        assertEquals(FoliageMarker.ORE_ALPHA, FoliageMarker.alpha(null, 1, false, true, FoliageMarker.METAL));
-        assertEquals(FoliageMarker.METAL_ALPHA, FoliageMarker.alpha(null, 1, false, false, FoliageMarker.METAL));
-        assertEquals(FoliageMarker.POLISHED_ALPHA, FoliageMarker.alpha(null, 1, false, false, FoliageMarker.POLISHED));
-        assertEquals(1f, FoliageMarker.alpha(null, 1, false, false, FoliageMarker.ROUGH));
+    void lightSourcesKeepTheirMarks() {
+        assertEquals(FoliageMarker.EMISSIVE_ALPHA, FoliageMarker.alpha(null, 1, true, FoliageMarker.POLISHED));
+        assertEquals(FoliageMarker.METAL_ALPHA, FoliageMarker.alpha(null, 1, false, FoliageMarker.METAL));
+        assertEquals(FoliageMarker.POLISHED_ALPHA, FoliageMarker.alpha(null, 1, false, FoliageMarker.POLISHED));
+        assertEquals(1f, FoliageMarker.alpha(null, 1, false, FoliageMarker.ROUGH));
     }
 
     @Test
