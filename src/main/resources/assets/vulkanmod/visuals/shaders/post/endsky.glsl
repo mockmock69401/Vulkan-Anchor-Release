@@ -129,10 +129,64 @@ vec3 endSkySrgb(float r, float g, float b) {
     return displayToLinear(vec3(r, g, b)/255.0);
 }
 
-//Space: the navy sky along dir
-vec3 endSpaceSky(vec3 dir) {
-    vec3 zenith = endSkySrgb(END_SPACE_ZENITH_R, END_SPACE_ZENITH_G, END_SPACE_ZENITH_B);
-    vec3 haze = endSkySrgb(END_SPACE_HAZE_R, END_SPACE_HAZE_G, END_SPACE_HAZE_B);
+//2026-12-13:
+// the End biome around the camera colours its sky (EndBiomeTint: biome.xyz its fog colour, display sRGB 0..1; biome.w the share of
+// such biomes around the camera, 0 among vanilla's End biomes). BetterEnd's biomes each have a fog colour of their own (Amber Land's
+// amber, Foggy Mushroomland's blue, Chorus Forest's purple, Dragon Graveyards' red, Shadow Forest's black). Each style takes it its own
+// way: Space a glow of the biome's colour low over the horizon of its navy night (the haze takes HAZE of the hue and grows brighter by
+// up to GLOW; the zenith a little, ZENITH); Anime its painted gradient in the biome's pastel (the horizon and pink stops HORIZON, the
+// lavender LAVENDER, the upper sky ZENITH, at SATURATION of the colour's own saturation); Horror's sky stays black and only its ground
+// takes a little of the hue, washed out. The ground's grade (endGround) takes GROUND of it in every style. A dark fog (Shadow
+// Forest's black: its display luminance under DARK) takes no hue but dims the lower sky to DARK_SKY; a grey one (Umbra Valley's)
+// takes the colour out.
+const float END_BIOME_SPACE_HAZE = 0.85;
+const float END_BIOME_SPACE_GLOW = 0.8;
+const float END_BIOME_SPACE_ZENITH = 0.3;
+const float END_BIOME_SPACE_SATURATION = 0.85;
+const float END_BIOME_ANIME_HORIZON = 0.75;
+const float END_BIOME_ANIME_LAVENDER = 0.45;
+const float END_BIOME_ANIME_ZENITH = 0.2;
+const float END_BIOME_ANIME_SATURATION = 0.6;
+const float END_BIOME_SPACE_GROUND = 0.6;
+const float END_BIOME_ANIME_GROUND = 0.6;
+const float END_BIOME_HORROR_GROUND = 0.35;
+const float END_BIOME_HORROR_SATURATION = 0.4;
+const float END_BIOME_DARK = 0.12;
+const float END_BIOME_DARK_SKY = 0.35;
+
+//How bright the biome's fog is: 0 for a dark one (luminance 0), 1 from END_BIOME_DARK up
+float endBiomeLight(vec4 biome) {
+    return smoothstep(0.0, END_BIOME_DARK, dot(clamp(biome.xyz, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722)));
+}
+
+//c (scene units) with the biome's hue taken by share: c's luminance kept, its chromaticity moved toward the fog colour's at saturation
+// of its saturation (1: the fog's own, 0: white). A dark fog (luminance under END_BIOME_DARK) gives no hue
+vec3 endBiomeHue(vec3 c, vec4 biome, float share, float saturation) {
+    vec3 lum = vec3(0.2126, 0.7152, 0.0722);
+    float dark = endBiomeLight(biome);
+    vec3 t = displayToLinear(clamp(biome.xyz, 0.0, 1.0));
+    float tl = dot(t, lum);
+    float l = dot(c, lum);
+    if (tl < 1e-5 || l < 1e-7) {
+        return c;
+    }
+    vec3 chroma = mix(vec3(1.0), t/tl, saturation);
+    return mix(c, l*chroma, clamp(share*biome.w*dark, 0.0, 1.0));
+}
+
+//How much the biome's dark fog dims the lower sky (1: not at all)
+float endBiomeDim(vec4 biome) {
+    return mix(1.0, END_BIOME_DARK_SKY, clamp(biome.w, 0.0, 1.0)*(1.0 - endBiomeLight(biome)));
+}
+
+//Space: the navy sky along dir, in the End biome's colour (biome; endBiomeHue)
+vec3 endSpaceSky(vec3 dir, vec4 biome) {
+    vec3 zenith = endBiomeHue(endSkySrgb(END_SPACE_ZENITH_R, END_SPACE_ZENITH_G, END_SPACE_ZENITH_B), biome, END_BIOME_SPACE_ZENITH,
+            END_BIOME_SPACE_SATURATION);
+    float dim = endBiomeDim(biome);
+    float glow = 1.0 + END_BIOME_SPACE_GLOW*clamp(biome.w, 0.0, 1.0)*endBiomeLight(biome);
+    vec3 haze = endBiomeHue(endSkySrgb(END_SPACE_HAZE_R, END_SPACE_HAZE_G, END_SPACE_HAZE_B), biome, END_BIOME_SPACE_HAZE,
+            END_BIOME_SPACE_SATURATION)*glow*dim;
     vec3 deep = endSkySrgb(END_SPACE_DEEP_R, END_SPACE_DEEP_G, END_SPACE_DEEP_B);
     if (dir.y >= 0.0) {
         return mix(zenith, haze, exp(-dir.y/END_SPACE_HAZE_HEIGHT));
@@ -140,18 +194,24 @@ vec3 endSpaceSky(vec3 dir) {
     return mix(haze, deep, smoothstep(0.0, END_SPACE_DEEP_REACH, -dir.y));
 }
 
-//Anime: the painted gradient along dir (the lower stops brighter toward the bright star's side)
-vec3 endAnimeSky(vec3 dir) {
+//Anime: the painted gradient along dir (the lower stops brighter toward the bright star's side), in the End biome's pastel (biome;
+// endBiomeHue)
+vec3 endAnimeSky(vec3 dir, vec4 biome) {
     float e = asin(clamp(dir.y, -1.0, 1.0));
     vec2 across = dir.xz;
     vec2 starSide = normalize(vec2(END_STAR_X, END_STAR_Z));
     float side = dot(across, across) > 1e-8 ? dot(normalize(across), starSide) : 0.0;
     float glow = 1.0 + END_ANIME_SIDE*side;
-    vec3 horizon = endSkySrgb(END_ANIME_HORIZON_R, END_ANIME_HORIZON_G, END_ANIME_HORIZON_B)*glow;
-    vec3 pink = endSkySrgb(END_ANIME_PINK_R, END_ANIME_PINK_G, END_ANIME_PINK_B)*glow;
-    vec3 lavender = endSkySrgb(END_ANIME_LAVENDER_R, END_ANIME_LAVENDER_G, END_ANIME_LAVENDER_B);
-    vec3 mid = endSkySrgb(END_ANIME_MID_R, END_ANIME_MID_G, END_ANIME_MID_B);
-    vec3 zenith = endSkySrgb(END_ANIME_ZENITH_R, END_ANIME_ZENITH_G, END_ANIME_ZENITH_B);
+    float dim = endBiomeDim(biome);
+    vec3 horizon = endBiomeHue(endSkySrgb(END_ANIME_HORIZON_R, END_ANIME_HORIZON_G, END_ANIME_HORIZON_B), biome, END_BIOME_ANIME_HORIZON,
+            END_BIOME_ANIME_SATURATION)*glow*dim;
+    vec3 pink = endBiomeHue(endSkySrgb(END_ANIME_PINK_R, END_ANIME_PINK_G, END_ANIME_PINK_B), biome, END_BIOME_ANIME_HORIZON,
+            END_BIOME_ANIME_SATURATION)*glow*dim;
+    vec3 lavender = endBiomeHue(endSkySrgb(END_ANIME_LAVENDER_R, END_ANIME_LAVENDER_G, END_ANIME_LAVENDER_B), biome, END_BIOME_ANIME_LAVENDER,
+            END_BIOME_ANIME_SATURATION)*mix(dim, 1.0, 0.5);
+    vec3 mid = endBiomeHue(endSkySrgb(END_ANIME_MID_R, END_ANIME_MID_G, END_ANIME_MID_B), biome, END_BIOME_ANIME_ZENITH, END_BIOME_ANIME_SATURATION);
+    vec3 zenith = endBiomeHue(endSkySrgb(END_ANIME_ZENITH_R, END_ANIME_ZENITH_G, END_ANIME_ZENITH_B), biome, END_BIOME_ANIME_ZENITH,
+            END_BIOME_ANIME_SATURATION);
     if (e < 0.0) {
         return mix(horizon, endSkySrgb(END_ANIME_DEEP_R, END_ANIME_DEEP_G, END_ANIME_DEEP_B), smoothstep(0.0, END_ANIME_DEEP_REACH, -dir.y));
     }
@@ -230,14 +290,14 @@ float endStarsLift(vec3 back) {
 }
 
 //The End's sky along dir for style (END_SKY_SPACE or END_SKY_ANIME; anything else: black) with its stars; t the time (seconds) for
-// their twinkle
-vec3 endSky(vec3 dir, float style, float pixelAngle, float t) {
+// their twinkle; biome the End biome's colour (endBiomeHue)
+vec3 endSky(vec3 dir, float style, float pixelAngle, float t, vec4 biome) {
     if (abs(style - END_SKY_SPACE) < 0.5) {
-        vec3 back = endSpaceSky(dir);
+        vec3 back = endSpaceSky(dir, biome);
         return back + endStars(dir, pixelAngle, t)*endStarsLift(back);
     }
     if (abs(style - END_SKY_ANIME) < 0.5) {
-        vec3 back = endAnimeSky(dir);
+        vec3 back = endAnimeSky(dir, biome);
         return back + endAnimeStar(dir, pixelAngle) + endStars(dir, pixelAngle, t)*endStarsLift(back);
     }
     return vec3(0.0);
@@ -269,8 +329,8 @@ const float END_GROUND_BLOCK_FROM = 3.0;
 const float END_GROUND_BLOCK_TO = 12.0;
 
 //The lit terrain colour lit (scene units) graded for style (anything but Space, Anime and Horror: unchanged); blockLight its block light
-// 0..15
-vec3 endGround(vec3 lit, float style, float blockLight) {
+// 0..15; biome the End biome's colour, its share of the light's hue END_BIOME_*_GROUND (endBiomeHue)
+vec3 endGround(vec3 lit, float style, float blockLight, vec4 biome) {
     bool space = abs(style - END_SKY_SPACE) < 0.5;
     bool horror = abs(style - END_SKY_HORROR) < 0.5;
     if (!space && !horror && abs(style - END_SKY_ANIME) >= 0.5) {
@@ -280,6 +340,9 @@ vec3 endGround(vec3 lit, float style, float blockLight) {
     vec3 tint = space ? endSkySrgb(END_SPACE_GROUND_R, END_SPACE_GROUND_G, END_SPACE_GROUND_B)
             : horror ? endSkySrgb(END_HORROR_GROUND_R, END_HORROR_GROUND_G, END_HORROR_GROUND_B)
             : endSkySrgb(END_ANIME_GROUND_R, END_ANIME_GROUND_G, END_ANIME_GROUND_B);
+    tint = horror ? endBiomeHue(tint, biome, END_BIOME_HORROR_GROUND, END_BIOME_HORROR_SATURATION)
+            : endBiomeHue(tint, biome, space ? END_BIOME_SPACE_GROUND : END_BIOME_ANIME_GROUND,
+            space ? END_BIOME_SPACE_SATURATION : END_BIOME_ANIME_SATURATION);
     tint /= max(dot(tint, lum), 1e-4);
     float l = dot(lit, lum);
     float saturation = space ? END_SPACE_GROUND_SATURATION : horror ? END_HORROR_GROUND_SATURATION : END_ANIME_GROUND_SATURATION;

@@ -22,7 +22,14 @@ class DimensionSkiesTest {
         assertNull(DimensionSkies.look("minecraft:overworld"));
         assertNull(DimensionSkies.look(null));
         //: every look starts from Horror
-        for (DimensionSkies.Look l : DimensionSkies.LOOKS.values()) assertEquals(ColourPresets.HORROR, l.palette());
+        for (DimensionSkies.Look l : java.util.List.of(DimensionSkies.PURPLE, DimensionSkies.YELLOW, DimensionSkies.DARK_RED, DimensionSkies.BLACK))
+            assertEquals(ColourPresets.HORROR, l.palette());
+        //2026-12-12: Mine Cells' dimensions in Dead Cells' looks (from the Default palette)
+        assertSame(DimensionSkies.DEAD_CELLS_PRISON, DimensionSkies.look("minecells:prison"));
+        assertSame(DimensionSkies.DEAD_CELLS_RAMPARTS, DimensionSkies.look("minecells:ramparts"));
+        assertTrue(DimensionSkies.DEAD_CELLS_PRISON.ownFog(), "the Prison's thick fog is drawn as haze");
+        assertFalse(DimensionSkies.DEAD_CELLS_RAMPARTS.ownFog());
+        assertFalse(DimensionSkies.PURPLE.ownFog());
     }
 
     /** Whatever palette the player chose, the dimension shows the same; the saved settings are not touched. */
@@ -64,7 +71,26 @@ class DimensionSkiesTest {
         assertFalse(DimensionSkies.skyLit("minecraft:the_end", false, true));
         assertFalse(DimensionSkies.skyLit("cataclysm_dimension:cataclysm_bastion_lost", true, true));
         assertTrue(DimensionSkies.skyLit("cataclysm_dimension:cataclysm_eternal_frosthold", false, false));
+        //2026-12-12: Mine Cells' Black Bridge (the overworld's effects at night, no sky light); its Prison keeps its fog (no sky)
+        assertTrue(DimensionSkies.skyLit("minecells:black_bridge", false, false));
         assertTrue(DimensionSkies.skyLit("epicfight_arachne:arachne_nest", true, false));
+    }
+
+    /** 2026-12-12: Mine Cells' Black Bridge in Dead Cells' Black Bridge's look: its colours and settings on the copy only. */
+    @Test
+    void theBlackBridgeTakesDeadCellsLook() {
+        assertSame(DimensionSkies.DEAD_CELLS_BRIDGE, DimensionSkies.look("minecells:black_bridge"));
+        VisualsConfig saved = new VisualsConfig();
+        saved.moonSize = 80;
+        saved.moonlight = 20;
+        VisualsConfig shown = DimensionSkies.apply(saved, DimensionSkies.DEAD_CELLS_BRIDGE);
+        assertEquals(200, shown.moonSize);
+        assertEquals(100, shown.moonlight);
+        assertEquals(0xFFB840, shown.colour(Colour.MOON) & 0xFFFFFF);
+        assertEquals(0x3F6CC8, shown.colour(Colour.NIGHT_SKY) & 0xFFFFFF);
+        assertEquals(80, saved.moonSize, "the saved settings are not touched");
+        assertEquals(20, saved.moonlight);
+        assertNull(DimensionSkies.PURPLE.settings(), "the other looks change colours only");
     }
 
     @Test

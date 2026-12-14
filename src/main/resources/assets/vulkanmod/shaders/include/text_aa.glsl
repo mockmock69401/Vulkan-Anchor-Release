@@ -44,6 +44,36 @@ float textCoverageAt(float a, float footprint, float perspective) {
     return perspective > 0.5 ? (c >= WORLD_CUTOUT ? 1.0 : 0.0) : c;
 }
 
+//2026-12-13: a minified TTF glyph in GUI text (the
+// intensity shaders; oversampled, so its strokes are several texels wide and need no thickening) is the pixel's own area of the
+// glyph, the average of BOX_TAPS x BOX_TAPS bilinear taps over its footprint, unboosted. The trilinear mip (a tent wider than the
+// pixel) and the boost had thickened every stroke by about a pixel, closing the gaps inside the widened bold glyphs (FontBold).
+// Magnified glyphs and world text (the boost before its cutout) are as textSample and textCoverageAt give them.
+const int BOX_TAPS = 4;
+
+//The level the box taps read: the finest at which BOX_TAPS taps span the footprint without skipping a texel
+float textBoxLod(float footprint) {
+    return max(0.0, ceil(log2(footprint / float(BOX_TAPS))));
+}
+
+float textIntensity(sampler2D s, vec2 uv, float perspective) {
+    //derivatives in uniform control flow (see textSample)
+    vec2 ux = dFdx(uv), uy = dFdy(uv);
+    float footprint;
+    float a = textSample(s, uv, footprint).r;
+    if (footprint < 1.0 || perspective > 0.5) {
+        return textCoverageAt(a, footprint, perspective);
+    }
+    float lod = textBoxLod(footprint), sum = 0.0;
+    for (int j = 0; j < BOX_TAPS; j++) {
+        for (int i = 0; i < BOX_TAPS; i++) {
+            vec2 o = (vec2(i, j) + 0.5) / float(BOX_TAPS) - 0.5;
+            sum += textureLod(s, uv + o.x * ux + o.y * uy, lod).r;
+        }
+    }
+    return sum / float(BOX_TAPS * BOX_TAPS);
+}
+
 //antialias: the TextAntialias uniform (1 on); off keeps vanilla's 0.1 cut
 bool textDiscard(float a, float antialias) {
     return antialias > 0.5 ? a < DISCARD_ALPHA : a < 0.1;

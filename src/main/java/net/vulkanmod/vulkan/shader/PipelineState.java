@@ -47,7 +47,12 @@ public class PipelineState {
 
     public static int getAssemblyRasterState() {
         int cullMode = VRenderSystem.cull ? VRenderSystem.cullFace : VK_CULL_MODE_NONE;
-        return AssemblyRasterState.encode(cullMode, VRenderSystem.topology, VRenderSystem.polygonMode, VRenderSystem.frontFace);
+        int frontFace = VRenderSystem.frontFace;
+        //2026-12-13: a framebuffer kept in GL's orientation (GlFramebuffer.glOrientedBound) is drawn without the viewport's flip, which
+        // turns every triangle's winding over: Essential's player preview, culled whole
+        if (cullMode != VK_CULL_MODE_NONE && net.vulkanmod.gl.GlFramebuffer.glOrientedBound())
+            frontFace = frontFace == VK_FRONT_FACE_CLOCKWISE ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
+        return AssemblyRasterState.encode(cullMode, VRenderSystem.topology, VRenderSystem.polygonMode, frontFace);
     }
 
     public static int getDepthState() {

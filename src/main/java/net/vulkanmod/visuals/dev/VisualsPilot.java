@@ -57,6 +57,7 @@ import java.util.List;
  * gpu                  log the GPU ms per interval and render-thread CPU ms since the last gpu line
  * screen select|title|pause|close  open the singleplayer world list, the title screen (menu checks) or the pause menu (kept
  *                      open until the next screen line), or close the open screen (a mod's notice on joining)
+ * screen CLASS         open a mod's screen by class name with its no-argument constructor (Essential's Wardrobe)
  * leave                save and quit to the title screen, as the pause menu does (a later world line loads again)
  * size WIDTH HEIGHT    resize the game window (the swapchain and the main target follow on the next frames)
  * window fullscreen    switch between fullscreen and the window, as F11 does
@@ -67,6 +68,10 @@ import java.util.List;
  * block                log the first block 160 blocks along the player's view, its position and its model's render layers
  * look YAW PITCH       turn the player (and so the camera) to this rotation
  * person 1|3           first or third person (behind) camera
+ * camera               log the camera's place from the player's eyes, the camera type, the player's flight, fire, invisibility and game mode
+ * biomes               log the dimension's biomes with their fog colour and the nearest of each (a scan out to 4000 blocks)
+ * biome ID             take the player to the nearest biome with this id (the surface over it)
+ * vmset FIELD VALUE    set a field of the renderer's own config (Initializer.CONFIG), e.g. vmset entityCulling false
  * frames start|stop NAME   record every frame's time, phases and work counts (FrameRecorder); stop logs the spike figures, writes NAME.csv
  * fgburst NAME N      the pacer captures its next N presents (N up to 32) to NAME_i_real|gen.png in the game directory; in
  *                      fgView 1 each real present gives the warp (gen) and the real frame (real)
@@ -310,6 +315,13 @@ public final class VisualsPilot {
                     VisualsLog.info("Visuals pilot: " + a[0] + " = " + a[1]);
                     return 0;
                 }
+                //2026-12-13: a field of the renderer's own config (Initializer.CONFIG), e.g. "vmset entityCulling false"
+                case "vmset" -> {
+                    String[] a = arg.split("\\s+", 2);
+                    PilotScript.setField(net.vulkanmod.Initializer.CONFIG, a[0], a[1]);
+                    VisualsLog.info("Visuals pilot: renderer config " + a[0] + " = " + a[1]);
+                    return 0;
+                }
                 case "colourpreset" -> {
                     //colourpreset N: session 8's colour palette (ColourPresets.apply), as choosing it on the colours page and applying
                     net.vulkanmod.visuals.config.ColourPresets.apply(VisualsConfig.get(), Integer.parseInt(arg.trim()));
@@ -408,7 +420,16 @@ public final class VisualsPilot {
                         case "close" -> mc.setScreen(null);
                         //2026-12-14: our settings screen, as vanilla's Video Settings button opens it
                         case "video" -> mc.setScreen(new net.vulkanmod.config.gui.VOptionScreen(Component.literal("Video Setting"), mc.screen));
-                        default -> VisualsLog.warn("Visuals pilot: unknown screen " + arg);
+                        //2026-12-13: a mod's screen by class name, made with its no-argument constructor (Essential's
+                        // gg.essential.gui.wardrobe.Wardrobe, which its pause-menu button opens)
+                        default -> {
+                            try {
+                                Class<?> type = Class.forName(arg, true, mc.getClass().getClassLoader());
+                                mc.setScreen((net.minecraft.client.gui.screens.Screen) type.getConstructor().newInstance());
+                            } catch (ReflectiveOperationException | ClassCastException e) {
+                                VisualsLog.warn("Visuals pilot: unknown screen " + arg + ": " + e);
+                            }
+                        }
                     }
                     return 1;
                 }
@@ -427,6 +448,117 @@ public final class VisualsPilot {
                     }
                     VisualsLog.info("Visuals pilot: press " + arg + (pressed ? "" : " (no such button)") + ", now "
                             + (mc.screen == null ? "no screen" : mc.screen.getClass().getName()));
+                    return 1;
+                }
+                //2026-12-13: text typed into the open screen as a player types it (the creative inventory: "type" after the chat key
+                // switches it to its search tab), each character's handling timed (the first search's freeze)
+                case "type" -> {
+                    if (mc.screen != null) {
+                        for (char c : arg.toCharArray()) {
+                            long t0 = System.nanoTime();
+                            //the key first, as a keyboard sends it (the creative inventory reads a character only after a key press)
+                            int key = Character.isLetterOrDigit(c) ? Character.toUpperCase(c) : 32;
+                            mc.screen.keyPressed(key, 0, 0);
+                            if (mc.screen != null) mc.screen.charTyped(c, 0);
+                            VisualsLog.info(String.format("Visuals pilot: typed '%c' in %.1f ms", c, (System.nanoTime() - t0) / 1e6));
+                        }
+                    }
+                    return 1;
+                }
+                case "screenkey" -> {
+                    //a key pressed in the open screen (GLFW key code), timed
+                    if (mc.screen != null) {
+                        long t0 = System.nanoTime();
+                        mc.screen.keyPressed(Integer.parseInt(arg.trim()), 0, 0);
+                        VisualsLog.info(String.format("Visuals pilot: screen key %s in %.1f ms", arg.trim(), (System.nanoTime() - t0) / 1e6));
+                    }
+                    return 1;
+                }
+                //2026-12-13: where the camera stands from the player's eyes, the camera type, the player's flight and fire, and whether it
+                // is invisible (the harness's spectator mode draws the player as vanilla's faint ghost in third person) on both sides
+                case "camera" -> {
+                    if (mc.player == null) return -1;
+                    net.minecraft.client.Camera cam = mc.gameRenderer.getMainCamera();
+                    net.minecraft.world.phys.Vec3 eye = mc.player.getEyePosition(mc.getFrameTime()), c = cam.getPosition();
+                    VisualsLog.info(String.format("Visuals pilot: camera %.2f %.2f %.2f, eye %.2f %.2f %.2f, distance %.2f, column %.2f, type %s,"
+                                    + " detached %s, flying %s, creative %s, on fire %s", c.x, c.y, c.z, eye.x, eye.y, eye.z, c.distanceTo(eye),
+                            Math.hypot(c.x - eye.x, c.z - eye.z), mc.options.getCameraType(), cam.isDetached(), mc.player.getAbilities().flying,
+                            mc.player.isCreative(), mc.player.isOnFire()));
+                    VisualsLog.info("Visuals pilot: player invisible " + mc.player.isInvisible() + ", invisible to itself "
+                            + mc.player.isInvisibleTo(mc.player) + ", effects " + mc.player.getActiveEffects());
+                    IntegratedServer srv = mc.getSingleplayerServer();
+                    if (srv != null) srv.execute(() -> {
+                        var sp = srv.getPlayerList().getPlayers().isEmpty() ? null : srv.getPlayerList().getPlayers().get(0);
+                        if (sp != null) VisualsLog.info("Visuals pilot: server player invisible " + sp.isInvisible() + ", effects " + sp.getActiveEffects()
+                                + ", game mode " + sp.gameMode.getGameModeForPlayer() + ", flying " + sp.getAbilities().flying);
+                    });
+                    return 0;
+                }
+                //2026-12-13: the camera dimension's biomes (biomes), or the player taken to the nearest biome with this id (biome <id>, the
+                // surface over it), to look at each biome's sky
+                case "biomes", "biome" -> {
+                    IntegratedServer server = mc.getSingleplayerServer();
+                    if (server == null || mc.player == null) return -1;
+                    var dim = mc.player.level().dimension();
+                    var origin = mc.player.blockPosition();
+                    boolean list = line.command().equals("biomes");
+                    server.execute(() -> {
+                        net.minecraft.server.level.ServerLevel level = server.getLevel(dim);
+                        net.minecraft.server.level.ServerPlayer player = server.getPlayerList().getPlayers().isEmpty() ? null
+                                : server.getPlayerList().getPlayers().get(0);
+                        if (level == null || player == null) return;
+                        //a scan of the biomes at y 32..160 (every 48 blocks out to 4000), the nearest of each kept: the End's biome
+                        // source places BetterEnd's biomes where findClosestBiome3d did not find them
+                        java.util.Map<String, int[]> nearest = new java.util.LinkedHashMap<>();
+                        java.util.Map<String, Integer> counts = new java.util.HashMap<>();
+                        String want = list ? null : arg.strip();
+                        for (int r = 0; r <= 4000 && (want == null || !nearest.containsKey(want)); r += 48) {
+                            for (int dx = -r; dx <= r; dx += 48) {
+                                for (int dz = -r; dz <= r; dz += 48) {
+                                    if (Math.max(Math.abs(dx), Math.abs(dz)) != r) continue;
+                                    for (int y = 32; y <= 160; y += 64) {
+                                        int x = origin.getX() + dx, z = origin.getZ() + dz;
+                                        String id = level.getUncachedNoiseBiome(x >> 2, y >> 2, z >> 2).unwrapKey()
+                                                .map(k -> k.location().toString()).orElse("?");
+                                        counts.merge(id, 1, Integer::sum);
+                                        nearest.putIfAbsent(id, new int[]{x, y, z});
+                                    }
+                                }
+                            }
+                        }
+                        if (list) {
+                            VisualsLog.info("Visuals pilot: biome here " + level.getBiome(origin).unwrapKey().map(k -> k.location().toString()).orElse("?"));
+                            for (var b : level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes()) {
+                                String id = b.unwrapKey().map(k -> k.location().toString()).orElse("?");
+                                int[] at = nearest.get(id);
+                                VisualsLog.info("Visuals pilot: biome " + id + " fog " + Integer.toHexString(b.value().getFogColor() & 0xFFFFFF)
+                                        + " samples " + counts.getOrDefault(id, 0) + (at == null ? "" : " nearest " + at[0] + " " + at[1] + " " + at[2]));
+                            }
+                            return;
+                        }
+                        int[] at = nearest.get(want);
+                        if (at == null) {
+                            VisualsLog.warn("Visuals pilot: no biome " + want + " within 4000 blocks");
+                            return;
+                        }
+                        level.getChunk(at[0] >> 4, at[2] >> 4);
+                        int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, at[0], at[2]);
+                        if (y <= level.getMinBuildHeight()) y = at[1];
+                        player.teleportTo(level, at[0] + 0.5, y + 2, at[2] + 0.5, player.getYRot(), player.getXRot());
+                        VisualsLog.info("Visuals pilot: biome " + want + " at " + at[0] + " " + y + " " + at[2]);
+                    });
+                    return 1;
+                }
+                //2026-12-12: the open screen's widgets (class, bounds, message), to name a button that draws nothing
+                case "widgets" -> {
+                    if (mc.screen != null) {
+                        for (var child : mc.screen.children()) {
+                            String bounds = child instanceof net.minecraft.client.gui.components.AbstractWidget w
+                                    ? w.getX() + "," + w.getY() + " " + w.getWidth() + "x" + w.getHeight() + " \"" + w.getMessage().getString() + "\"" : "";
+                            VisualsLog.info("Visuals pilot: widget " + child.getClass().getName() + " " + bounds);
+                        }
+                    }
+                    VisualsLog.info("Visuals pilot: widgets of " + (mc.screen == null ? "no screen" : mc.screen.getClass().getName()));
                     return 1;
                 }
                 case "size" -> {

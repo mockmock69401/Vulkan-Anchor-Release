@@ -45,6 +45,7 @@ public abstract class GameRendererMixin {
     @Shadow(remap = false) private @Nullable static ShaderInstance f_172609_;
     @Shadow(remap = false) private @Nullable static ShaderInstance f_172610_;
     @Shadow(remap = false) private @Nullable static ShaderInstance f_172611_;
+    @Shadow(remap = false) private @Nullable static ShaderInstance f_172612_;
     @Shadow(remap = false) private @Nullable static ShaderInstance f_172613_;
     @Shadow(remap = false) private @Nullable static ShaderInstance f_172614_;
     @Shadow(remap = false) private @Nullable static ShaderInstance f_172615_;
@@ -152,6 +153,17 @@ public abstract class GameRendererMixin {
             }));
             shaders.add(Pair.of(new ShaderInstance(provider, "rendertype_translucent_moving_block", DefaultVertexFormat.BLOCK), (shaderInstance) -> {
                 f_172611_ = shaderInstance;
+            }));
+            //2026-12-12 (Mine Cells: the game crashed on entering its dimensions, a spawner rune drawn with RenderType.translucentNoCrumbling):
+            // vanilla's three shaders this list had left out, so their getters gave null and any draw with them threw in BufferUploader
+            shaders.add(Pair.of(new ShaderInstance(provider, "rendertype_translucent_no_crumbling", DefaultVertexFormat.BLOCK), (shaderInstance) -> {
+                f_172612_ = shaderInstance;
+            }));
+            shaders.add(Pair.of(new ShaderInstance(provider, "position_color_lightmap", DefaultVertexFormat.POSITION_COLOR_LIGHTMAP), (shaderInstance) -> {
+                f_172587_ = shaderInstance;
+            }));
+            shaders.add(Pair.of(new ShaderInstance(provider, "position_tex_lightmap_color", DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR), (shaderInstance) -> {
+                f_172590_ = shaderInstance;
             }));
             shaders.add(Pair.of(new ShaderInstance(provider, "rendertype_armor_cutout_no_cull", DefaultVertexFormat.NEW_ENTITY), (shaderInstance) -> {
                 f_172613_ = shaderInstance;

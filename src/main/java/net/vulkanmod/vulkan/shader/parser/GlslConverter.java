@@ -23,7 +23,35 @@ public class GlslConverter {
         this.format = format;
     }
 
+    /**
+     * 2026-12-12 (Blur, in Prominence II: its fade_in_blur.fsh names a variable "sample", and the menus lost their blur and shade): words
+     * that GLSL 150 leaves free but the converted shader's version 450 reserves. Used as names in a mod's shader they are renamed
+     * (RESERVED_PREFIX) in both stages alike; a uniform keeps its name (the game sets it by that name), so a word that names a uniform is
+     * left as it is.
+     */
+    static final List<String> RESERVED_SINCE_150 = List.of("sample", "patch", "subroutine", "precise", "buffer", "shared", "coherent",
+            "volatile", "restrict", "readonly", "writeonly", "atomic_uint");
+    static final String RESERVED_PREFIX = "va_";
+
+    /** vertShader and fragShader with RESERVED_SINCE_150's words renamed where they are names (not uniforms'). */
+    static String[] renameReserved(String vertShader, String fragShader) {
+        String both = vertShader + "\n" + fragShader;
+        for (String word : RESERVED_SINCE_150) {
+            java.util.regex.Pattern use = java.util.regex.Pattern.compile("\\b" + word + "\\b");
+            if (!use.matcher(both).find()) continue;
+            if (java.util.regex.Pattern.compile("(?m)^\\s*uniform\\b[^;]*\\b" + word + "\\b").matcher(both).find()) continue;
+            String to = java.util.regex.Matcher.quoteReplacement(RESERVED_PREFIX + word);
+            vertShader = use.matcher(vertShader).replaceAll(to);
+            fragShader = use.matcher(fragShader).replaceAll(to);
+            both = vertShader + "\n" + fragShader;
+        }
+        return new String[]{vertShader, fragShader};
+    }
+
     public void process(String vertShader, String fragShader) {
+        String[] renamed = renameReserved(vertShader, fragShader);
+        vertShader = renamed[0];
+        fragShader = renamed[1];
         this.uniformParser = new UniformParser(this);
         this.inOutParser = new InputOutputParser(this);
         this.inOutParser.setFormat(this.format);

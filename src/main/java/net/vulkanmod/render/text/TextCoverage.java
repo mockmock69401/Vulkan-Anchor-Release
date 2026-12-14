@@ -28,6 +28,37 @@ public final class TextCoverage {
         return (float) (1.0 - Math.pow(1.0 - a, Math.min(footprint, MAX_BOOST)));
     }
 
+    /** Taps per axis of a minified TTF glyph's box in GUI text (textIntensity). */
+    public static final int BOX_TAPS = 4;
+
+    /** text_aa.glsl's textBoxLod: the finest level at which BOX_TAPS taps span the footprint (texels per pixel) without skipping a texel. */
+    public static float boxLod(float footprint) {
+        return Math.max(0f, (float) Math.ceil(Math.log(footprint / BOX_TAPS) / Math.log(2)));
+    }
+
+    /**
+     * textIntensity's box on one axis of a level-0 coverage row (texels, linear between centres, zero outside): the average of
+     * BOX_TAPS taps over the pixel centred on texel coordinate t, footprint texels wide.
+     */
+    public static float box(float[] row, float t, float footprint) {
+        float sum = 0f;
+        for (int i = 0; i < BOX_TAPS; i++) {
+            sum += linear(row, t + ((i + 0.5f) / BOX_TAPS - 0.5f) * footprint);
+        }
+        return sum / BOX_TAPS;
+    }
+
+    static float linear(float[] row, float t) {
+        float x = t - 0.5f;
+        int x0 = (int) Math.floor(x);
+        float f = x - x0;
+        return at(row, x0) * (1f - f) + at(row, x0 + 1) * f;
+    }
+
+    private static float at(float[] row, int i) {
+        return i < 0 || i >= row.length ? 0f : row[i];
+    }
+
     /** text_aa.glsl's textSharp on one axis: t the texel coordinate, m screen pixels per texel. */
     public static float sharpCoord(float t, float m) {
         float c = (float) Math.floor(t - 0.5f) + 0.5f;

@@ -171,10 +171,21 @@ public class VOptionScreen extends Screen {
                     open.setTooltip(Component.translatable("vulkanmod.options.modal.open.tooltip"));
                     open.setOnPress(() -> this.openModal(modal, this.modalEntry == modal ? this.modalPage : 0));
                     OptionBlock[] blocks = new OptionBlock[page.optionBlocks.length + 1];
-                    blocks[0] = new OptionBlock(modal.modName.getString(), new Option<?>[]{open});
+                    blocks[0] = new OptionBlock("", new Option<?>[]{open});
                     System.arraycopy(page.optionBlocks, 0, blocks, 1, page.optionBlocks.length);
                     page.optionBlocks = blocks;
                 }
+            }
+        }
+        //2026-12-13: every page opens with its
+        // name as its first block's title (the Graphics page's was the shader window's name)
+        for (var entry : this.modSettingsEntries) {
+            if (entry.isModal()) continue;
+            for (OptionPage page : entry.getPages()) {
+                if (page.optionBlocks.length == 0) continue;
+                OptionBlock first = page.optionBlocks[0];
+                if (first.title() != null && !first.title().isEmpty()) continue;
+                page.optionBlocks[0] = new OptionBlock(page.name, first.options(), first.note(), first.folds());
             }
         }
     }

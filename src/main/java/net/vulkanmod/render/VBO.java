@@ -134,6 +134,8 @@ public class VBO {
             Renderer renderer = Renderer.getInstance();
             renderer.bindGraphicsPipeline(pipeline);
             VTextureSelector.bindShaderTextures(pipeline);
+            //2026-12-12: and the textures a mod set on the shader by name (ShaderMixed.vulkanmod$bindNamedSamplers)
+            if (RenderSystem.getShader() instanceof ShaderMixed shader && shader.getPipeline() == pipeline) shader.vulkanmod$bindNamedSamplers(pipeline);
             renderer.uploadAndBindUBOs(pipeline);
 
             if (this.indexBuffer != null)

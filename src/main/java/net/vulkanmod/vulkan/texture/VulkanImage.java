@@ -51,6 +51,9 @@ public class VulkanImage {
 
     private int currentLayout;
 
+    /** getSampledImageView's depth-only view of a depth-and-stencil image, made on first use. */
+    private long depthSampleView;
+
     /** Level 0 holds rows a render pass drew (requiresGlDownloadFlip). */
     private boolean rasterRows;
 
@@ -440,6 +443,11 @@ public class VulkanImage {
             this.mainImageView = 0L;
         }
 
+        if (this.depthSampleView != 0L) {
+            vkDestroyImageView(Vulkan.getVkDevice(), this.depthSampleView, null);
+            this.depthSampleView = 0L;
+        }
+
         if (this.levelImageViews != null) {
             Arrays.stream(this.levelImageViews).forEach(
                     imageView -> vkDestroyImageView(Vulkan.getVkDevice(), imageView, null));
@@ -476,6 +484,21 @@ public class VulkanImage {
 
     public long getImageView() {
         return mainImageView;
+    }
+
+    /**
+     * 2026-12-13: the view a shader samples. A depth-and-stencil image (a GL_DEPTH24_STENCIL8
+     * texture, Essential's cosmetic outline reads its depth as DepthSampler) is sampled through a view of its depth alone, as a sampled
+     * view may have one aspect; the main view, both aspects, stays the attachment's.
+     */
+    public long getSampledImageView() {
+        if (this.aspect != (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT) || this.id == 0L) {
+            return this.mainImageView;
+        }
+        if (this.depthSampleView == 0L) {
+            this.depthSampleView = createImageView(this.id, this.format, VK_IMAGE_ASPECT_DEPTH_BIT, this.mipLevels);
+        }
+        return this.depthSampleView;
     }
 
     public long getLevelImageView(int i) {

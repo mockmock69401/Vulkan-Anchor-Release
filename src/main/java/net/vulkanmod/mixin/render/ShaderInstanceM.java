@@ -41,6 +41,7 @@ import java.util.function.Supplier;
 public class ShaderInstanceM implements ShaderMixed {
 
     @Shadow(remap = false) @Final private Map<String, com.mojang.blaze3d.shaders.Uniform> f_173333_;
+    @Shadow(remap = false) @Final private Map<String, Object> f_173328_;
     @Shadow(remap = false) @Final private String f_173300_;
 
     @Shadow(remap = false) @Final @Nullable public com.mojang.blaze3d.shaders.Uniform f_173308_;
@@ -164,13 +165,62 @@ public class ShaderInstanceM implements ShaderMixed {
         ci.cancel();
     }
 
-            
+    /**
+     * 2026-12-12 (FancyMenu's custom screens in Prominence II: their blurred background showed a font page or a GUI atlas): vanilla's
+     * apply binds each sampler a mod set by name (setSampler: a texture id, a RenderTarget or an AbstractTexture) on that sampler's unit;
+     * the pipeline read only the RenderSystem's textures, so FancyMenu's "BlurSampler" and "InSampler" sampled whatever was bound last.
+     * SamplerN keep the RenderSystem's texture, as vanilla's draws set them from it before apply.
+     */
+    @Override
+    public void vulkanmod$bindNamedSamplers(Pipeline pipeline) {
+        if (this.f_173328_.isEmpty()) return;
+        for (net.vulkanmod.vulkan.shader.descriptor.ImageDescriptor d : pipeline.getImageDescriptors()) {
+            if (d.isStorageImage || isRenderSystemSampler(d.name)) continue;
+            Object value = this.f_173328_.get(d.name);
+            int id = value instanceof com.mojang.blaze3d.pipeline.RenderTarget target ? target.getColorTextureId()
+                    : value instanceof net.minecraft.client.renderer.texture.AbstractTexture texture ? texture.getId()
+                    : value instanceof Integer i ? i : -1;
+            if (id <= 0) continue;
+            net.vulkanmod.gl.GlTexture gl = net.vulkanmod.gl.GlTexture.getTexture(id);
+            if (gl != null && gl.getVulkanImage() != null) {
+                net.vulkanmod.vulkan.texture.VTextureSelector.bindTexture(d.imageIdx, gl.getVulkanImage());
+            }
+        }
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private float[] vulkanmod$callerModelView, vulkanmod$callerProjection;
+
+    @org.spongepowered.asm.mixin.Unique
+    private static float[] vulkanmod$copy(com.mojang.blaze3d.shaders.Uniform u) {
+        if (u == null || u.getFloatBuffer() == null) return null;
+        java.nio.FloatBuffer b = u.getFloatBuffer();
+        float[] out = new float[b.limit()];
+        for (int i = 0; i < out.length; i++) out[i] = b.get(i);
+        return out;
+    }
+
+    @Override
+    public float[] vulkanmod$callerMatrix(boolean projection) {
+        return projection ? this.vulkanmod$callerProjection : this.vulkanmod$callerModelView;
+    }
+
+    private static boolean isRenderSystemSampler(String name) {
+        if (!name.startsWith("Sampler") || name.length() == 7) return false;
+        for (int i = 7; i < name.length(); i++) if (!Character.isDigit(name.charAt(i))) return false;
+        return true;
+    }
+
     @Inject(method = "m_173363_", at = @At("HEAD"), cancellable = true, remap = false)
     private void apply(CallbackInfo ci) {
         ci.cancel();
 
         if (!this.isLegacy)
             return;
+
+        //2026-12-13: the caller's matrices, before the RenderSystem's replace them (vulkanmod$callerMatrix)
+        this.vulkanmod$callerModelView = vulkanmod$copy(this.f_173308_);
+        this.vulkanmod$callerProjection = vulkanmod$copy(this.f_173309_);
 
         if (this.f_173308_ != null) {
             this.f_173308_.set(RenderSystem.getModelViewMatrix());
@@ -288,7 +338,10 @@ public class ShaderInstanceM implements ShaderMixed {
             UBO ubo = converter.getUBO();
             this.setUniformSuppliers(ubo);
 
-            builder.setUniforms(Collections.singletonList(ubo), converter.getSamplerList());
+            //2026-12-13 (validation, Essential's wardrobe: its cosmetic outline's composite shader has samplers only): a shader
+            // without uniforms has no block (UniformParser), so no UBO either; an empty one was bound with a zero range
+            builder.setUniforms(ubo.getUniforms().isEmpty() ? Collections.emptyList() : Collections.singletonList(ubo),
+                    converter.getSamplerList());
             builder.compileShaders(this.f_173300_, converter.getVshConverted(), converter.getFshConverted());
 
             this.pipeline = builder.createGraphicsPipeline();

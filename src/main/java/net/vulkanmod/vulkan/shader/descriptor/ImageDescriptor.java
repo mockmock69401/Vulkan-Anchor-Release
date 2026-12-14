@@ -75,7 +75,7 @@ public class ImageDescriptor implements Descriptor {
         long view;
 
         if(mipLevel == -1)
-            view = image.getImageView();
+            view = image.getSampledImageView();
         else
             view = image.getLevelImageView(mipLevel);
 

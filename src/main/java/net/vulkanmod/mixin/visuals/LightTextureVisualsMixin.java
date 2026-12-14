@@ -36,6 +36,13 @@ public abstract class LightTextureVisualsMixin {
     @Redirect(method = "updateLightTexture", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/LightTexture;getBrightness(Lnet/minecraft/world/level/dimension/DimensionType;I)F", ordinal = 0))
     private float visuals$skyBrightness(DimensionType type, int level) {
-        return SunShadows.skyBrightness(LightTexture.getBrightness(type, level));
+        return SunShadows.skyBrightness(net.vulkanmod.visuals.render.DimensionSkies.lightmapBrightness(type, level, LightTexture.getBrightness(type, level)));
+    }
+
+    //2026-12-13: the block light's, with a dimension look's ambient (DimensionSkies.lightmapBrightness)
+    @Redirect(method = "updateLightTexture", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/LightTexture;getBrightness(Lnet/minecraft/world/level/dimension/DimensionType;I)F", ordinal = 1))
+    private float visuals$blockBrightness(DimensionType type, int level) {
+        return net.vulkanmod.visuals.render.DimensionSkies.lightmapBrightness(type, level, LightTexture.getBrightness(type, level));
     }
 }

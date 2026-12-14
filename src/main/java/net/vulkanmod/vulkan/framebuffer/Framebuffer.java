@@ -225,6 +225,13 @@ public class Framebuffer {
         return new Builder(width, height, colorAttachments, hasDepthAttachment);
     }
 
+    /** The extent every attachment covers ({width, height}): the smaller of each side, of those present (at least one). */
+    static int[] sharedSize(VulkanImage color, VulkanImage depth) {
+        if (color == null) return new int[]{depth.width, depth.height};
+        if (depth == null) return new int[]{color.width, color.height};
+        return new int[]{Math.min(color.width, depth.width), Math.min(color.height, depth.height)};
+    }
+
     public static Builder builder(VulkanImage colorAttachment, VulkanImage depthAttachment) {
         return new Builder(colorAttachment, depthAttachment);
     }
@@ -271,9 +278,12 @@ public class Framebuffer {
 
             this.format = colorAttachment != null ? colorAttachment.format : 0;
 
-            VulkanImage sizeSource = colorAttachment != null ? colorAttachment : depthAttachment;
-            this.width = sizeSource.width;
-            this.height = sizeSource.height;
+            //2026-12-13: a GL
+            // framebuffer may hold attachments of different sizes (a mod resizes its colour texture, then its depth), and GL draws
+            // where they all are; the framebuffer had the colour's size, so passes wrote past the smaller depth image
+            int[] size = sharedSize(colorAttachment, depthAttachment);
+            this.width = size[0];
+            this.height = size[1];
             this.hasColorAttachment = colorAttachment != null;
             this.hasDepthAttachment = depthAttachment != null;
 

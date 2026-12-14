@@ -357,8 +357,9 @@ class WaterTest {
         Atmosphere night = atmosphere(MIDNIGHT, 0, true);
         float[] moon = {-night.sun()[0], -night.sun()[1], -night.sun()[2]};
         float r = WaterMath.MOON_ROUND_RADIUS;
-        //Vanilla's phase art grows and shrinks along the rotation axis (world z): left -z, right +z here
-        float[] left = offDisc(moon, -0.5f * r, 0), right = offDisc(moon, 0.5f * r, 0);
+        //2026-12-13: the phases grow and shrink along the moon's path (vanilla's art did along the rotation axis, world z): left the way
+        // the moon moves (west), right behind it (east)
+        float[] left = offDisc(moon, 0, 0.5f * r), right = offDisc(moon, 0, -0.5f * r);
         //Session 15: the real face's albedo (times its gain) scales every value, the dark side's earthshine too
         float max = WaterMath.MOON_FACE_MAX, min = WaterMath.MOON_EARTHSHINE * WaterMath.MOON_ALBEDO_GAIN * 1.01f;
         assertTrue(WaterMath.moonShape(left, moon, round(0)) > 0.1f && WaterMath.moonShape(right, moon, round(0)) > 0.1f,
@@ -368,7 +369,10 @@ class WaterTest {
         float l6 = WaterMath.moonShape(left, moon, round(6)), r6 = WaterMath.moonShape(right, moon, round(6));
         assertTrue((l2 > 0.08f) != (r2 > 0.08f), "a quarter lights one half: " + l2 + " " + r2);
         assertTrue((l2 > 0.08f) == (r6 > 0.08f) && (r2 > 0.08f) == (l6 > 0.08f), "waning and waxing light opposite halves: " + l6 + " " + r6);
-        assertTrue(r2 > 0.08f && l6 > 0.08f, "as vanilla's art: the last quarter lit toward +z, the first toward -z");
+        assertTrue(r2 > 0.08f && l6 > 0.08f, "as the real moon: the last quarter lit toward the east (the sun is behind it), the first toward the west");
+        //Across the path the quarters light both sides alike (the terminator runs across the path)
+        float a2 = WaterMath.moonShape(offDisc(moon, 0.5f * r, -0.3f * r), moon, round(2)), b2 = WaterMath.moonShape(offDisc(moon, -0.5f * r, -0.3f * r), moon, round(2));
+        assertTrue(a2 > 0.08f && b2 > 0.08f, "the lit half spans the path's both sides: " + a2 + " " + b2);
         assertTrue(WaterMath.moonShape(offDisc(moon, 0.9f * r, 0.9f * r), moon, round(0)) == 0, "round: the corner is outside");
         assertTrue(WaterMath.moonShape(moon, moon, round(0)) <= max);
         assertEquals(1, WaterMath.moonLit(round(0)), 1e-6f);
@@ -415,7 +419,8 @@ class WaterTest {
         float r = WaterMath.MOON_ROUND_RADIUS;
         for (int phase : new int[]{0, 2, 6}) {
             for (float u = -0.9f; u <= 0.9f; u += 0.3f) {
-                for (float v = -0.9f; v <= 0.9f; v += 0.3f) {
+                //off the quarters' terminator (v 0, where a rounding of the plane decides between lit and dark)
+                for (float v = -0.85f; v <= 0.9f; v += 0.3f) {
                     assertEquals(WaterMath.moonShape(offDisc(m1, u * r, v * r), m1, round(phase)), WaterMath.moonShape(offDisc(m2, u * r, v * r), m2, round(phase)),
                             0.02f, phase + " " + u + " " + v);
                 }

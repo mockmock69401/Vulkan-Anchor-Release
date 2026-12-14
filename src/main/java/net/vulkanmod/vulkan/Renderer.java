@@ -959,7 +959,9 @@ public class Renderer {
     }
 
     public static void setInvertedViewport(int x, int y, int width, int height) {
-        setViewport(x, y + height, width, -height);
+        try (MemoryStack stack = stackPush()) {
+            viewport(x, y + height, width, -height, stack);
+        }
     }
 
     public static void setViewport(int x, int y, int width, int height) {
@@ -968,7 +970,23 @@ public class Renderer {
         }
     }
 
+    /**
+     * A GL viewport (x and y from the bottom left). 2026-12-13: into a framebuffer a mod made with GL itself, not a RenderTarget's, it
+     * stays in GL's orientation, as GlFramebuffer.beginRendering set it (GlFramebuffer.glOrientedBound): such a framebuffer's texture is
+     * read as GL stores it, bottom row first. Essential's overlay layers (UniversalCraft's render passes) set their viewport after binding
+     * one, which turned them upside down where they were drawn back onto the screen.
+     */
     public static void setViewport(int x, int y, int width, int height, MemoryStack stack) {
+        if (!INSTANCE.recordingCmds)
+            return;
+        if (GlFramebuffer.glOrientedBound()) {
+            viewport(x, y + height, width, -height, stack);
+            return;
+        }
+        viewport(x, y, width, height, stack);
+    }
+
+    private static void viewport(int x, int y, int width, int height, MemoryStack stack) {
         if (!INSTANCE.recordingCmds)
             return;
 
@@ -1058,7 +1076,8 @@ public class Renderer {
             int scissorHeight = Math.max(0, top - bottom);
 
             VkRect2D.Buffer scissor = VkRect2D.malloc(1, stack);
-            scissor.offset().set(left, framebufferHeight - top);
+            //in GL's orientation (setViewport), rows count from the bottom as GL's do
+            scissor.offset().set(left, GlFramebuffer.glOrientedBound() ? bottom : framebufferHeight - top);
             scissor.extent().set(scissorWidth, scissorHeight);
 
             vkCmdSetScissor(INSTANCE.currentCmdBuffer, 0, scissor);

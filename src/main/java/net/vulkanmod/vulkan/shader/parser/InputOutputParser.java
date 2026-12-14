@@ -17,6 +17,12 @@ public class InputOutputParser {
     private final AttributeSet vertOutAttributes = new AttributeSet();
     //2026-10-30 (audit): the fragment stage's own interpolation qualifiers by input name (they were dropped; only the vertex's counted)
     private final java.util.Map<String, String> fragInQualifiers = new java.util.HashMap<>();
+    /**
+     * 2026-12-12 (Essential in Prominence II: UniversalCraft's shaders write "uc_FragColor", and its buttons, icons and player preview drew
+     * nothing): the fragment's output by the name it declares; it was always named fragColor, so any other name was undeclared.
+     */
+    private String fragOutType = "vec4", fragOutName = "fragColor";
+    private boolean fragOutDeclared;
 
     private GlslConverter.ShaderStage shaderStage;
 
@@ -59,8 +65,13 @@ public class InputOutputParser {
             else {
                 switch (this.ioType) {
                     case "in" -> this.fragInQualifiers.put(this.name, this.qualifier);
+                    //the first output (location 0); a second one stays undeclared, as every output did before
                     case "out" -> {
-
+                        if (!this.fragOutDeclared) {
+                            this.fragOutType = this.type;
+                            this.fragOutName = this.name;
+                            this.fragOutDeclared = true;
+                        }
                     }
                 }
             }
@@ -102,7 +113,7 @@ public class InputOutputParser {
             }
             builder.append("\n");
 
-            builder.append(String.format("layout(location = 0) out vec4 fragColor;\n\n"));
+            builder.append(String.format("layout(location = 0) out %s %s;\n\n", this.fragOutType, this.fragOutName));
         }
 
         return builder.toString();

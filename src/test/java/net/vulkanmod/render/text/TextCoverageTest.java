@@ -99,9 +99,42 @@ class TextCoverageTest {
             String vsh = Files.readString(CORE.resolve(s + "/" + s + ".vsh"));
             assertTrue(vsh.contains("textPerspective = textIsPerspective(MVP);"), s);
             String fsh = Files.readString(CORE.resolve(s + "/" + s + ".fsh"));
-            assertTrue(fsh.contains("textCoverageAt(") && fsh.contains("textSample(Sampler0"), s);
+            //the intensity (TTF) shaders reach textCoverageAt through textIntensity
+            assertTrue(s.contains("intensity") ? fsh.contains("textIntensity(Sampler0, texCoord0, textPerspective)")
+                    : fsh.contains("textCoverageAt(") && fsh.contains("textSample(Sampler0"), s);
             assertTrue(fsh.contains("textPerspective"), s);
         }
+    }
+
+    /**
+     * 2026-12-13: a minified TTF glyph in GUI text is the pixel's area of the glyph,
+     * unboosted. Mulmaru at size 8, oversample 8, GUI scale 3 (8/3 texels per pixel): a bold glyph's two strokes with a 2-texel gap
+     * between keep the gap's pixel under half covered, where the boosted coverage of the same box closed it.
+     */
+    @Test
+    void ttfBoxKeepsTheGapsOfBoldGlyphs() throws Exception {
+        float footprint = 8f / 3f;
+        float[] row = new float[40];
+        for (int i = 10; i < 18; i++) row[i] = 1f;
+        for (int i = 20; i < 28; i++) row[i] = 1f;
+        float gap = TextCoverage.box(row, 19f, footprint), stroke = TextCoverage.box(row, 14f, footprint);
+        assertTrue(gap < 0.5f, "the gap's pixel: " + gap);
+        assertTrue(TextCoverage.coverage(gap, footprint) > gap + 0.2f, "the boost would fill it: " + TextCoverage.coverage(gap, footprint));
+        assertEquals(1f, stroke, 1e-6f, "a stroke's pixel is covered");
+        float sum = 0f;
+        for (float t = 0.5f; t < row.length; t += footprint) sum += TextCoverage.box(row, t, footprint);
+        assertEquals(16f / footprint, sum, 0.02f * 16f / footprint, "the box keeps the ink");
+
+        assertEquals(0f, TextCoverage.boxLod(8f / 3f));
+        assertEquals(0f, TextCoverage.boxLod(4f));
+        assertEquals(1f, TextCoverage.boxLod(5f));
+        assertEquals(2f, TextCoverage.boxLod(12f));
+        String inc = Files.readString(CORE.getParent().getParent().resolve("include/text_aa.glsl"));
+        assertTrue(inc.contains("const int BOX_TAPS = " + TextCoverage.BOX_TAPS + ";"), inc);
+        assertTrue(inc.contains("return max(0.0, ceil(log2(footprint / float(BOX_TAPS))));"), inc);
+        //the bitmap (RGBA) shaders keep the boost: vanilla's 1-texel strokes
+        String text = Files.readString(CORE.resolve("rendertype_text/rendertype_text.fsh"));
+        assertFalse(text.contains("textIntensity"));
     }
 
     /** Final review: every upload path (VTextureSelector, GlTexture's GL emulation, PBOs) reaches FontPages through VulkanImage. */

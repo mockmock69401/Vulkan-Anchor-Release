@@ -141,7 +141,8 @@ class StarMathTest {
         assertTrue(comp.replace("\r\n", "\n").contains("#ifdef ATMOSPHERE_TINTS\n        stars *= vanillaStarTint(a, dir, starTint);\n#endif"));
         assertEquals(60, SceneCompositeMath.STAR_TINT);
         String water = Files.readString(Path.of("src/main/resources/assets/vulkanmod/visuals/shaders/post/water.glsl"));
-        assertTrue(water.contains("return mix(tint.rgb, vec3(1.0), discCover(dir, -a.sun.xyz, VANILLA_MOON_MASK));"));
+        //2026-12-12: the mask the packs' moon art measures (MoonArt, in the tint's w)
+        assertTrue(water.contains("return mix(tint.rgb, vec3(1.0), moonArtCover(dir, -a.sun.xyz, vanillaMoonMask(tint.w)));"));
     }
 
     @Test

@@ -8,6 +8,8 @@ public final class GlDrawContract {
     }
 
     public static void drawArrays(int mode, int first, int count) {
+        //2026-12-13: inside a UniversalCraft render pass, replayed as a BufferUploader draw (ExternalPassDraw)
+        if (ExternalPassDraw.fromRenderPass() && ExternalPassDraw.drawArrays(mode, first, count)) return;
         if (GlDrawOptions.shouldPreserveLegacyBridge()) {
             ExternalTerrainRenderBridge.drawArrays(mode, first, count);
             return;
@@ -17,6 +19,7 @@ public final class GlDrawContract {
     }
 
     public static void drawElements(int mode, int count, int type, long indices) {
+        if (ExternalPassDraw.fromRenderPass() && ExternalPassDraw.drawElements(mode, count, type, indices)) return;
         if (GlDrawOptions.shouldPreserveLegacyBridge()) {
             ExternalTerrainRenderBridge.drawElements(mode, count, type, indices);
             return;

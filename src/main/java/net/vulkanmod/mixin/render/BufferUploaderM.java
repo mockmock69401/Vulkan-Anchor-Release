@@ -46,6 +46,15 @@ public class BufferUploaderM {
 
         if (parameters.vertexCount() > 0) {
             ShaderInstance shaderInstance = RenderSystem.getShader();
+            //2026-12-12: no shader (a getter whose shader is not made: a mod's that did not compile to SPIR-V, which GL would have
+            // compiled): the draw is skipped and logged once, not a crash
+            if (shaderInstance == null) {
+                if (VM_DBG_LOGGED.add("<null shader>")) {
+                    net.vulkanmod.Initializer.LOGGER.warn("A draw without a shader was skipped (logged once)", new Throwable("draw without shader"));
+                }
+                renderedBuffer.release();
+                return;
+            }
 
             String vmDbgName = shaderInstance.getName();
             if (vmDbgName != null && vmDbgName.contains(":") && VM_DBG_LOGGED.add(vmDbgName)) {
@@ -74,6 +83,7 @@ public class BufferUploaderM {
             VRenderSystem.setPrimitiveTopologyGL(parameters.mode().asGLMode);
             renderer.bindGraphicsPipeline(pipeline);
             VTextureSelector.bindShaderTextures(pipeline);
+            ((ShaderMixed) shaderInstance).vulkanmod$bindNamedSamplers(pipeline);
             renderer.uploadAndBindUBOs(pipeline);
             Renderer.getDrawer().draw(renderedBuffer.vertexBuffer(), parameters.mode(), parameters.format(), parameters.vertexCount());
         }

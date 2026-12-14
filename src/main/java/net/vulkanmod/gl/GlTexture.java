@@ -4,6 +4,7 @@ import it.unimi.dsi.fastutil.ints.Int2ReferenceOpenHashMap;
 import net.vulkanmod.compat.gl.GlPixelStore;
 import net.vulkanmod.vulkan.memory.MemoryManager;
 import net.vulkanmod.vulkan.Renderer;
+import net.vulkanmod.vulkan.VRenderSystem;
 import net.vulkanmod.vulkan.texture.ImageUtil;
 import net.vulkanmod.vulkan.texture.SamplerManager;
 import net.vulkanmod.vulkan.texture.VTextureSelector;
@@ -11,7 +12,9 @@ import net.vulkanmod.vulkan.texture.VulkanImage;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
@@ -25,6 +28,9 @@ public class GlTexture {
     private static int boundTextureId = 0;
     private static GlTexture boundTexture;
     private static int activeTexture = 0;
+
+    //The level-0 size the last proxy glTexImage* would have made, 0 when it would not fit (proxyTexImage)
+    private static int proxyWidth, proxyHeight, proxyInternalFormat;
 
     public static void bindIdToImage(int id, VulkanImage vulkanImage) {
         GlTexture texture = getOrCreate(id);
@@ -111,6 +117,8 @@ public class GlTexture {
     }
 
     public static void texImage2D(int target, int level, int internalFormat, int width, int height, int border, int format, int type, long pixels) {
+        if (proxyTexImage(target, internalFormat, width, height))
+            return;
         if (checkParams(level, width, height))
             return;
 
@@ -126,6 +134,8 @@ public class GlTexture {
     }
 
     public static void texImage2D(int target, int level, int internalFormat, int width, int height, int border, int format, int type, @Nullable ByteBuffer pixels) {
+        if (proxyTexImage(target, internalFormat, width, height))
+            return;
         if (checkParams(level, width, height))
             return;
 
@@ -138,6 +148,44 @@ public class GlTexture {
         VTextureSelector.bindTexture(activeTexture, boundTexture.vulkanImage);
 
         texSubImage2D(target, level, 0, 0, width, height, format, type, pixels);
+    }
+
+    /**
+     * 2026-12-13 (Mindful Darkness's day/night button empty on Prominence II with Essential): a proxy target only asks whether a texture of
+     * that size would fit, and GL then answers glGetTexLevelParameter on the proxy, without touching any texture. It was uploaded to the
+     * bound one: UniversalCraft's maximum texture size probe (32768 down to 1024, GL_PROXY_TEXTURE_2D) reallocated whatever texture was
+     * bound, there Mindful Darkness's icons, as a blank 1024x1024 image.
+     */
+    private static boolean proxyTexImage(int target, int internalFormat, int width, int height) {
+        if (!isProxyTarget(target))
+            return false;
+
+        recordProxy(internalFormat, width, height, VRenderSystem.maxSupportedTextureSize());
+        return true;
+    }
+
+    public static boolean isProxyTarget(int target) {
+        return switch (target) {
+            case GL11.GL_PROXY_TEXTURE_1D, GL11.GL_PROXY_TEXTURE_2D, GL12.GL_PROXY_TEXTURE_3D, GL30.GL_PROXY_TEXTURE_1D_ARRAY,
+                    GL30.GL_PROXY_TEXTURE_2D_ARRAY, GL13.GL_PROXY_TEXTURE_CUBE_MAP, GL31.GL_PROXY_TEXTURE_RECTANGLE -> true;
+            default -> false;
+        };
+    }
+
+    static void recordProxy(int internalFormat, int width, int height, int maxSize) {
+        boolean fits = width > 0 && height > 0 && width <= maxSize && height <= maxSize;
+        proxyWidth = fits ? width : 0;
+        proxyHeight = fits ? height : 0;
+        proxyInternalFormat = fits ? internalFormat : 0;
+    }
+
+    static int proxyLevelParameter(int pName) {
+        return switch (pName) {
+            case GL11.GL_TEXTURE_WIDTH -> proxyWidth;
+            case GL11.GL_TEXTURE_HEIGHT -> proxyHeight;
+            case GL11.GL_TEXTURE_INTERNAL_FORMAT -> proxyInternalFormat;
+            default -> 0;
+        };
     }
 
     private static boolean checkParams(int level, int width, int height) {
@@ -359,6 +407,9 @@ public class GlTexture {
     }
 
     public static int getTexLevelParameter(int target, int level, int pName) {
+        if (isProxyTarget(target))
+            return proxyLevelParameter(pName);
+
         if (target != GL11.GL_TEXTURE_2D && (boundTexture == null || !boundTexture.hasMetadataForTarget(target))) {
             GlEmulationLog.warnOnce("getTexLevelParameter.target." + target,
                     "glGetTexLevelParameter target 0x{} is not emulated; returning -1", Integer.toHexString(target));

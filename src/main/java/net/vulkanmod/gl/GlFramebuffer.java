@@ -40,6 +40,12 @@ public class GlFramebuffer {
 
         boundFramebuffer = glFramebuffer;
         boundId = glFramebuffer.id;
+
+        //2026-12-13 (Essential's player preview in the pause menu, drawn with a depth test into a framebuffer of its own): the depth the
+        // pass's CLEAR load gave was not what its draws were tested against, and every fragment of the player failed; cleared in the pass
+        // as glClear clears, it is. A RenderTarget's framebuffer is left as it was
+        if (!glFramebuffer.renderTarget && glFramebuffer.depthAttachment != null && Renderer.isRecording())
+            Renderer.clearAttachments(GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_STENCIL_BUFFER_BIT);
     }
 
     public static int genFramebufferId() {
@@ -214,6 +220,23 @@ public class GlFramebuffer {
         return boundFramebuffer;
     }
 
+    /** A RenderTarget binds this framebuffer (RenderTargetMixin): it is drawn in the renderer's orientation, top row first. */
+    public static void markRenderTarget(int id) {
+        GlFramebuffer glFramebuffer = map.get(id);
+        if (glFramebuffer != null)
+            glFramebuffer.renderTarget = true;
+    }
+
+    /**
+     * Whether the pass recording is a framebuffer's that a mod made with GL itself (never bound by a RenderTarget): its viewport and
+     * scissor stay in GL's orientation (Renderer.setViewport), as its texture is read bottom row first.
+     */
+    public static boolean glOrientedBound() {
+        GlFramebuffer glFramebuffer = boundFramebuffer;
+        return glFramebuffer != null && !glFramebuffer.renderTarget && glFramebuffer.framebuffer != null
+                && Renderer.getInstance() != null && Renderer.getInstance().getBoundFramebuffer() == glFramebuffer.framebuffer;
+    }
+
     public static int getBoundId() {
         return boundId;
     }
@@ -265,6 +288,7 @@ public class GlFramebuffer {
 
     VulkanImage colorAttachment;
     VulkanImage depthAttachment;
+    private boolean renderTarget;
     private final Int2ReferenceOpenHashMap<AttachmentInfo> attachments = new Int2ReferenceOpenHashMap<>();
 
     GlFramebuffer(int i) {
@@ -402,6 +426,13 @@ public class GlFramebuffer {
                     .setFinalLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
         this.renderPass = builder.build();
+
+        //2026-12-13 (Essential's overlay layers, through UniversalCraft's render pass: they bind the framebuffer, then attach its texture,
+        // then draw without binding it again): an attachment set on the bound framebuffer is drawn into at once, as GL draws into it; the
+        // render pass was built but only a later bind began it, so those draws went elsewhere and the texture stayed empty
+        if (wasBound && Renderer.isRecording()) {
+            beginRendering(this);
+        }
     }
 
     public Framebuffer getFramebuffer() {

@@ -544,8 +544,12 @@ public final class SceneCompositeMath {
             if (!AtmosphereMath.atmosphereOn(a) || a.mode() == AtmosphereMath.ATMOSPHERE_NO_SKY)
                 return rgba(scale(add(scene, auroraSky(slots, px.dir)), underwaterExposure(slots[LOOK])), 0);
             float[] celestial = slots[CELESTIAL];
+            //2026-12-12: a mod's own sky as it drew it, under the far clouds (scene_copy.comp)
+            if (WaterMath.celestialOwnSky(celestial))
+                return rgba(scale(over(scene, farClouds(a, slots, px.dir, px.cloudMarch)), underwaterExposure(slots[LOOK])), 0);
             float[] stars = scale(AtmosphereMath.vanillaStars(a, px.dir, scene, slots[VANILLA_SKY], slots[VANILLA_FOG], slots[STAR_GATE]),
-                    WaterMath.vanillaMoonKept(a, px.dir, celestial) * WaterMath.vanillaSunKept(a, px.dir));
+                    WaterMath.vanillaMoonKept(a, px.dir, celestial, WaterMath.vanillaMoonMask(slots[STAR_TINT] == null ? 0 : slots[STAR_TINT][3]))
+                            * WaterMath.vanillaSunKept(a, px.dir));
             //Session 12: the star colour (the .TINTED build; 1 at its default)
             stars = mul(stars, WaterMath.vanillaStarTint(a, px.dir, slots[STAR_TINT]));
             float[] sky = add(add(add(AtmosphereMath.skyColour(a, px.dir), AtmosphereMath.sunGlow(a, px.dir)),
@@ -724,7 +728,8 @@ public final class SceneCompositeMath {
         if (weather > 0 && a.mode() == AtmosphereMath.ATMOSPHERE_SKY && !cloud) {
             float k = weather * Math.min(px.dist, AtmosphereMath.HAZE_MAX_DISTANCE);
             float t = (float) Math.exp(-k * k * amount);
-            float[] fog = AtmosphereMath.fogColour(a, px.dir);
+            //2026-12-12: below the horizon dimmed as the sky there is (skyBelow), so the fogged edge meets the sky past it
+            float[] fog = AtmosphereMath.skyBelow(a, px.dir, AtmosphereMath.fogColour(a, px.dir), new float[3]);
             for (int i = 0; i < 3; i++) hazed[i] = fog[i] + (hazed[i] - fog[i]) * t;
         }
         float[] shown = scale(over(hazed, farClouds(a, slots, px.dir, px.cloudMarch)), underwaterExposure(look));
