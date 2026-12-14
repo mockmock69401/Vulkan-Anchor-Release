@@ -79,7 +79,16 @@ public final class UnderwaterMath {
 
     /** Whether a pixel dist blocks away along a view rising by dirY (sky: nothing in front) lies on or behind the surface surfaceUp above, met at t. */
     public static boolean underwaterThroughSurface(float surfaceUp, float t, float dirY, float dist, boolean sky) {
-        return t > 0 && (sky || dirY * dist >= surfaceUp - UNDERWATER_SURFACE_SLACK - UNDERWATER_SURFACE_SHARE * dist);
+        return underwaterThroughSurface(surfaceUp, t, dirY, dist, sky, false);
+    }
+
+    /** 2026-12-14: how far above the plane a pixel must stand to be seen through a surface found beyond a roof (underwater.glsl). */
+    public static final float UNDERWATER_ROOFED_CLEARANCE = 1.0f;
+
+    /** underwaterThroughSurface; roofed: the surface lies beyond a roof over the eye, which a pixel within the clearance is (underwater.glsl). */
+    public static boolean underwaterThroughSurface(float surfaceUp, float t, float dirY, float dist, boolean sky, boolean roofed) {
+        float clearance = roofed ? UNDERWATER_ROOFED_CLEARANCE : 0;
+        return t > 0 && (sky || dirY * dist >= surfaceUp + clearance - UNDERWATER_SURFACE_SLACK - UNDERWATER_SURFACE_SHARE * dist);
     }
 
     /** GLSL's refract(i, n, eta): (0, 0, 0) on total internal reflection. */

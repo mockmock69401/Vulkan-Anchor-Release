@@ -112,6 +112,16 @@ bool underwaterThroughSurface(float surfaceUp, float t, float dirY, float dist, 
     return t > 0.0 && (sky || dirY*dist >= surfaceUp - UNDERWATER_SURFACE_SLACK - UNDERWATER_SURFACE_SHARE*dist);
 }
 
+//2026-12-14: a surface found beyond a roof over the eye's column (WaterSurfaceSearch): a pixel is seen through it only standing this far
+// above its plane, so a roof just over the water (the plane at its underside) stays the water's
+const float UNDERWATER_ROOFED_CLEARANCE = 1.0;
+
+//underwaterThroughSurface; roofed: the surface lies beyond a roof over the eye
+bool underwaterThroughSurface(float surfaceUp, float t, float dirY, float dist, bool sky, bool roofed) {
+    float clearance = roofed ? UNDERWATER_ROOFED_CLEARANCE : 0.0;
+    return t > 0.0 && (sky || dirY*dist >= surfaceUp + clearance - UNDERWATER_SURFACE_SLACK - UNDERWATER_SURFACE_SHARE*dist);
+}
+
 //The view d (rising) leaving the water through the surface of upward normal n: the refracted direction, (0, 0, 0) past the critical
 // angle (total internal reflection)
 vec3 underwaterRefract(vec3 d, vec3 n) {
