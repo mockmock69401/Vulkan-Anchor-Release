@@ -1,0 +1,624 @@
+#version 450
+//W5: the half-resolution lighting pass. One invocation per half-resolution texel q, which stands for the full-resolution pixel 2q:
+// the surface's position (vanilla or Distant Horizons LOD), its normal (the LOD face, B1, or rebuilt from the main depth and snapped to
+// the block axes), how much it faces the sun relative to flat ground, the sun's visibility from the shadow cascades, and its translucent
+// kind (water / ice-glass, B4, B5). The 2x2 full-resolution pixels of q get their own sun visibility when they are plants (B13).
+// lighting.glsl says what each output channel means and how the composite combines them. LightingMath mirrors the constants and maths.
+//
+// Literature: Lambert's cosine law for the facing; percentage-closer filtering of shadow maps (Reeves, Salesin and Cook 1987,
+// "Rendering antialiased shadows with depth maps", SIGGRAPH), here on the four texels of a gather with bilinear weights; normal-offset
+// shadow lookups (Holbert 2011, "Saying goodbye to shadow acne", GDC poster); the receiver plane depth bias for wide filters (Isidoro
+// 2006, "Shadow mapping: GPU-based tips and techniques", GDC); cascades blended across a band (Engel 2006, "Cascaded shadow maps",
+// ShaderX5); depth-reconstructed normals from the nearer of the two neighbours per axis (a common screen-space technique, e.g.
+// Mittring 2007, "Finding next gen", SIGGRAPH course on CryEngine 2).
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0, rgba16f) uniform writeonly restrict image2D lightOut;
+layout(binding = 1, rgba16f) uniform writeonly restrict image2D sunOut;
+layout(binding = 2) uniform sampler2D mainDepth;
+layout(binding = 3) uniform sampler2D lodDepth;
+layout(binding = 4) uniform sampler2D mainColour;
+layout(binding = 5) uniform sampler2D beforeTranslucent;
+layout(binding = 6) uniform sampler2D afterTranslucent;
+layout(binding = 7) uniform sampler2D lodOpaque;
+layout(binding = 8) uniform sampler2D shadowNearMap;
+layout(binding = 9) uniform sampler2D shadowFarMap;
+layout(binding = 10, r32f) uniform writeonly restrict image2D plantSunOut;
+layout(binding = 11) uniform sampler2D shadowNearMapB;
+layout(binding = 12) uniform sampler2D shadowFarMapB;
+layout(binding = 13) uniform sampler2D shadowCloseMap;
+layout(binding = 14) uniform sampler2D shadowCloseMapB;
+layout(binding = 15) uniform usampler2D lodLight;
+//2026-10-29: the entity shadow map (VkEntityShadows), drawn this frame when entityParams.x is 1
+layout(binding = 16) uniform sampler2D shadowEntityMap;
+//2026-11-09: the terrain's albedo image (TerrainLightTarget), read for its water marks when depthParams.w is 1 (this frame's terrain
+// filled it; terrain_light.glsl's writeWaterMark)
+layout(binding = 17, r32ui) uniform readonly restrict uimage2D terrainAlbedo;
+
+//Clean LightingUniforms.writeLighting
+layout(location = 0) uniform mat4 invVanillaProj;
+layout(location = 1) uniform mat4 invLodProj;
+layout(location = 2) uniform mat4 proj;//view to clip
+layout(location = 3) uniform vec4 sunView;//xyz toward the sun (view space), w 1 when sun shading is on
+layout(location = 4) uniform vec4 depthParams;//x LodClamp.CLAMP_THRESHOLD, y 1 when the LOD depth is valid, z 1 when the translucent copies are, w 1 when the terrain's water marks are (2026-11-09)
+layout(location = 5) uniform vec4 upView;//xyz world up (view space), w the camera's y fraction
+//Clean ShadowUniforms: view space to each map's clip space (orthographic, depth 0..1, row 0 of a map at ndc y -1)
+layout(location = 6) uniform mat4 shadowNear;
+layout(location = 7) uniform mat4 shadowFar;
+layout(location = 8) uniform vec4 shadowParams;//x near on, y far on, z the blend band (share of the half width)
+layout(location = 9) uniform vec4 shadowBias;//x near normal offset (blocks), y near depth bias, z far normal offset, w far depth bias
+layout(location = 10) uniform mat4 shadowNearB;
+layout(location = 11) uniform mat4 shadowFarB;
+layout(location = 12) uniform vec4 shadowSteps;//x the near second map's weight, y the far one's
+layout(location = 13) uniform mat4 shadowClose;
+layout(location = 14) uniform mat4 shadowCloseB;
+layout(location = 15) uniform vec4 closeParams;//x on, y normal offset (blocks), z depth bias, w the second map's weight
+layout(location = 16) uniform vec4 eastView;//xyz world east (+x, view space)
+layout(location = 17) uniform mat4 shadowEntity;//2026-10-29: view space to the entity shadow map's clip
+layout(location = 18) uniform vec4 entityParams;//x 1 when the entity map was drawn this frame, y normal offset (blocks), z depth bias
+//2026-11-13 (session 20, Soft Shadows): x the penumbra's spread (blocks of half width per block between caster and receiver; 0 = off,
+// the sharp lookups as before), y the widest half width and the blocker search's radius (blocks), z the frame's index (0..63), which
+// turns the taps
+layout(location = 19) uniform vec4 softParams;
+
+#import <vulkanmod:visuals/util/depthutils.glsl>
+#import <vulkanmod:visuals/post/viewpos.glsl>
+#import <vulkanmod:visuals/post/lighting.glsl>
+
+//Lambert with an optional wrap: facing = clamp((N.L + FACING_WRAP)/(1 + FACING_WRAP), 0, 1); the flat ground's facing is the
+// reference (lightOut.g = facing/ground, capped at FACING_MAX); the ground's facing is not taken below GROUND_FACING_MIN
+const float FACING_WRAP = 0.0;
+const float GROUND_FACING_MIN = 0.1;
+//B2, in blocks per full-resolution pixel: the face contrast fades from CONTRAST_FADE_START (a block covers 5 pixels) to
+// CONTRAST_FADE_END (under 2); small shadows are averaged over a wide filter from SHADOW_FADE_START to SHADOW_FADE_END
+const float CONTRAST_FADE_START = 0.2;
+const float CONTRAST_FADE_END = 0.6;
+const float SHADOW_FADE_START = 0.15;
+const float SHADOW_FADE_END = 0.5;
+//The wide shadow filter's radius: SHADOW_WIDE_BLOCKS, or SHADOW_WIDE_PIXELS pixels' worth of blocks when that is more; WIDE_TAPS
+// bilinear lookups (the centre and a rotated square at SHADOW_WIDE_SPREAD of the radius); the receiver plane's slope is capped
+const float SHADOW_WIDE_BLOCKS = 3.0;
+const float SHADOW_WIDE_PIXELS = 3.0;
+const float SHADOW_WIDE_SPREAD = 0.7;
+const int WIDE_TAPS = 5;
+const float RECEIVER_SLOPE_MAX = 4.0;
+//leanNormal: below this length the leaned normal is world up
+const float LEAN_MIN_LENGTH = 1e-4;
+//A translucent surface whose normal has at least HORIZONTAL_MIN of world up (within 60 degrees of up, so one-pixel edges and grazing
+// views of water stay horizontal) is horizontal; a horizontal one within
+// BOUNDARY_TOLERANCE blocks of a whole world y is on a block boundary (ice, glass, slime: negative kind), any other horizontal one is
+// water; vertical translucent surfaces are glass (positive kinds there cannot be told from panes and windows). 2026-10-22 (CTE2: rows
+// of dashes across far lakes): only where one depth step moves the surface's height by at most BOUNDARY_STEP_MAX (an eighth of the
+// tolerance: the rebuilt height errs by several steps, the D24 rounding of the surface and the float maths of the inverse
+// projection; within ~50 blocks); farther the depth cannot tell water's 8/9 top from a whole y (one D24 step is about a tenth of a
+// block at 300 blocks) and rows whose error landed near the whole y lost their water colour, so there a horizontal surface is water.
+// The normal the kind is told by is rebuilt from neighbours far enough apart that one depth step is at most KIND_STEP_SHARE of their
+// spacing (up to KIND_STRIDE_MAX pixels): one pixel apart, the rows where the stepped depth jumps tilted far water to "vertical"
+// (glass). Past KIND_STRIDE_MAX the depth tells nothing: water. The step is measured over KIND_PROBE_STEPS depth steps (one step
+// rebuilt in float often moves the position by nothing far away, where the rebuilt position itself errs by more than a step)
+const float HORIZONTAL_MIN = 0.5;
+const float BOUNDARY_TOLERANCE = 0.04;
+const float BOUNDARY_STEP_MAX = 0.005;
+const float KIND_STEP_SHARE = 0.1;
+const float KIND_STRIDE_MAX = 16.0;
+const float KIND_PROBE_STEPS = 16.0;
+//2026-11-09: past
+// BOUNDARY_STEP_MAX the test above called all ice water, and from high up that starts some 70 blocks out. Where this frame's terrain
+// marked its water (terrain_light.glsl's writeWaterMark: a water fragment's window depth in the albedo image, nearest kept), the mark
+// decides instead: a translucent surface is water where the mark is its own depth (the copy right after the translucent terrain) within
+// WATER_MARK_STEPS depth steps, any other is ice, glass or slime, at every distance. Ice sits on water whose own top is 1.1 blocks
+// lower; that is farther than WATER_MARK_STEPS steps out to about 550 blocks of view depth, past vanilla's render distance. A mark is a
+// depth's float bits (bits 30 and 31 clear); WATER_MARK_LIMIT and above is an albedo
+const uint WATER_MARK_LIMIT = 1073741824u;
+const float WATER_MARK_STEPS = 2.0;
+//The translucent kind's length: at most WATER_MAX_LENGTH (nothing behind: also that), at least KIND_MIN_LENGTH (never 0)
+const float WATER_MAX_LENGTH = 1024.0;
+const float KIND_MIN_LENGTH = 0.015625;
+//B4: an LOD translucent pixel shows the LOD when the main depth's distance is within LOD_WATER_DEPTH_STEPS main depth steps (at least
+// LOD_WATER_MATCH_MIN blocks) of the LOD surface: four times viewpos.glsl's tolerance, which the depths of far LOD water exceed while
+// the field of view changes
+const float LOD_WATER_DEPTH_STEPS = 64.0;
+const float LOD_WATER_MATCH_MIN = 1.0;
+//One step of a 24-bit depth (2^-24, as viewpos.glsl)
+const float DEPTH_STEP = 5.9604645e-8;
+
+const vec2 WIDE_OFFSETS[WIDE_TAPS] = vec2[WIDE_TAPS](vec2(0.0, 0.0), vec2(0.894427, 0.447214), vec2(-0.447214, 0.894427),
+        vec2(-0.894427, -0.447214), vec2(0.447214, -0.894427));
+
+ivec2 fullSize;
+
+float facing(float nDotL) {
+    return clamp((nDotL + FACING_WRAP)/(1.0 + FACING_WRAP), 0.0, 1.0);
+}
+
+//2026-10-21 (CTE2: a trunk's north or south face flickered while the sun moved): vanilla's sun turns in the world's x-y plane, so on
+// north and south faces N.L is 0 but for rounding, whose sign changed from frame to frame and switched the face's sun lookup (and
+// with it the sky light's lift) on and off. Within GRAZING_NDOTL of 0 a face is grazed: N.L counts as 0 and it is looked up
+const float GRAZING_NDOTL = 0.002;
+
+float grazingNDotL(float nDotL) {
+    return abs(nDotL) <= GRAZING_NDOTL ? 0.0 : nDotL;
+}
+
+float relativeFacing(float nDotL, float groundNDotL) {
+    return min(facing(nDotL)/max(facing(groundNDotL), GROUND_FACING_MIN), FACING_MAX);
+}
+
+float contrastFade(float blocksPerPixel) {
+    return smoothstep(CONTRAST_FADE_START, CONTRAST_FADE_END, blocksPerPixel);
+}
+
+float shadowFade(float blocksPerPixel) {
+    return smoothstep(SHADOW_FADE_START, SHADOW_FADE_END, blocksPerPixel);
+}
+
+float wideRadius(float blocksPerPixel) {
+    return max(SHADOW_WIDE_BLOCKS, SHADOW_WIDE_PIXELS*blocksPerPixel);
+}
+
+//n leaned toward up by t, normalised; where the two cancel (a face turned down, t near 0.5) up itself
+vec3 leanNormal(vec3 n, vec3 up, float t) {
+    vec3 m = mix(n, up, t);
+    float len = length(m);
+    return len > LEAN_MIN_LENGTH ? m/len : up;
+}
+
+//ShadowMath.blendWeight: 0 inside a cascade, 1 at its edge
+float bandWeight(float edge) {
+    float band = max(shadowParams.z, 1e-4);
+    float t = clamp((edge - (1.0 - band))/band, 0.0, 1.0);
+    return t*t*(3.0 - 2.0*t);
+}
+
+//Bilinear percentage-closer lookup: the four texels around uv compared with ref (lit where ref is not behind the map), mixed by uv's
+// position between them
+float pcf(sampler2D map, vec2 uv, float ref) {
+    vec2 size = vec2(textureSize(map, 0));
+    vec2 t = uv*size - 0.5;
+    vec2 f = fract(t);
+    vec4 lit = step(vec4(ref), textureGather(map, (floor(t) + 1.0)/size, 0));
+    return mix(mix(lit.w, lit.z, f.x), mix(lit.x, lit.y, f.x), f.y);
+}
+
+//Session 20 (Soft Shadows): percentage-closer soft shadows (Fernando 2005, "Percentage-closer soft shadows", SIGGRAPH sketch): the
+// blockers' mean depth within the search radius around the lookup gives the caster's distance above the receiver, and the penumbra
+// widens with it (contact hardening: sharp where a post meets the ground, soft under a canopy high above). The taps lie on a Vogel disc
+// (golden-angle spiral) turned per pixel and per frame (interleaved gradient noise, Jimenez 2014, "Next generation post processing in
+// Call of Duty: Advanced Warfare", SIGGRAPH course), which the TAA averages. SoftShadowMath mirrors the constants and the width.
+const int SOFT_SEARCH_TAPS = 8;
+const int SOFT_FILTER_TAPS = 12;
+const float GOLDEN_ANGLE = 2.39996323;
+const float TWO_PI = 6.2831853;
+//The filter is the sharp lookup while the half width is under SOFT_MIN_TEXELS of the map's texels (along its coarser axis)
+const float SOFT_MIN_TEXELS = 1.0;
+
+//This pixel's turn of the soft taps (radians), set before its lookups
+float softTurn = 0.0;
+
+//2026-11-16: looking low over the ground a pixel spans 1/cos
+// more ground along the view than across it, and the lighting is shaded at half resolution, so the leaves' flecks in a canopy's shadow
+// (a leaf's pixel is 1/16 block) fell between the samples from some ten blocks out and crawled as the camera moved; past the close
+// cascade (32 blocks) the near map's texel (0.16 blocks) is coarser than a fleck too, and the soft filter, narrower than a texel there,
+// fell back to the 2 x 2 lookup. So the filter covers at least the pixel's footprint on its receiver, an ellipse SOFT_AA_PIXELS pixels
+// across and that over the facing along the view (the facing at least SOFT_AA_COS_MIN, the half width at most SOFT_AA_ALONG_MAX), and
+// SOFT_AA_TEXELS texels of a map whose texel exceeds SOFT_AA_TEXEL_MIN (the close map's 1/16 block does not). Its taps lie on the
+// receiver's plane; at the least width they do not turn, so the shadow is a smooth function of the position, and they turn fully from
+// twice it (the penumbra's own width). Near the camera the footprint is under the close map's texel: the sharp lookup as before.
+// SoftShadowMath mirrors the constants.
+const float SOFT_AA_TEXELS = 1.5;
+const float SOFT_AA_TEXEL_MIN = 0.07;
+const float SOFT_AA_PIXELS = 1.5;
+const float SOFT_AA_COS_MIN = 0.08;
+const float SOFT_AA_ALONG_MAX = 1.5;
+//This pixel's footprint on its receiver, set before its lookups (setFootprint): the unit directions along the view and across it (view
+// space) and the half widths along and across (blocks)
+vec3 softAlong = vec3(1.0, 0.0, 0.0);
+vec3 softAcross = vec3(0.0, 1.0, 0.0);
+vec2 softFootprint = vec2(0.0);
+
+//The footprint for a receiver at view-space pos with unit normal n, blocksPerPixel per block of distance times the distance
+void setFootprint(vec3 pos, vec3 n, float blocksPerPixel) {
+    vec3 v = pos/max(length(pos), 1e-6);
+    vec3 along = v - n*dot(v, n);
+    float len = length(along);
+    if (len < 1e-3) {
+        along = abs(n.z) < 0.9 ? cross(n, vec3(0.0, 0.0, 1.0)) : cross(n, vec3(1.0, 0.0, 0.0));
+        len = length(along);
+    }
+    softAlong = along/len;
+    softAcross = cross(n, softAlong);
+    float across = SOFT_AA_PIXELS*blocksPerPixel;
+    softFootprint = vec2(max(min(across/max(abs(dot(n, v)), SOFT_AA_COS_MIN), SOFT_AA_ALONG_MAX), across), across);
+}
+
+//The least half widths (along, across; blocks) at a map of texel blocks
+vec2 softLeast(float texel) {
+    return max(softFootprint, vec2(texel > SOFT_AA_TEXEL_MIN ? SOFT_AA_TEXELS*texel : 0.0));
+}
+
+float interleavedNoise(vec2 p) {
+    return fract(52.9829189*fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+vec2 vogelTurned(int k, int count, float turn) {
+    float r = sqrt((float(k) + 0.5)/float(count));
+    float a = float(k)*GOLDEN_ANGLE + turn;
+    return r*vec2(cos(a), sin(a));
+}
+
+vec2 vogel(int k, int count) {
+    return vogelTurned(k, count, softTurn);
+}
+
+//The receiver plane's depth slope across the map (clip z per clip xy), capped; zOverXy converts a clip xy offset's depth
+vec2 receiverSlope(mat4 m, vec3 n, out float xyScale, out float zScale) {
+    vec3 rx = vec3(m[0][0], m[1][0], m[2][0]);
+    vec3 ry = vec3(m[0][1], m[1][1], m[2][1]);
+    vec3 rz = vec3(m[0][2], m[1][2], m[2][2]);
+    xyScale = max(length(rx), 1e-9);
+    zScale = length(rz);
+    vec3 nl = vec3(dot(n, rx)/xyScale, dot(n, ry)/max(length(ry), 1e-9), dot(n, rz)/max(zScale, 1e-9));
+    float nz = nl.z >= 0.0 ? max(nl.z, 1e-3) : min(nl.z, -1e-3);
+    vec2 slope = -nl.xy/nz;
+    float s = length(slope);
+    if (s > RECEIVER_SLOPE_MAX) {
+        slope *= RECEIVER_SLOPE_MAX/s;
+    }
+    return slope;
+}
+
+//The filter: SOFT_FILTER_TAPS bilinear lookups on an ellipse on the receiver's plane (half widths radii along and across the view,
+// blocks) turned by turn; the depth each tap compares follows the plane
+float softFilter(sampler2D map, mat4 m, vec2 uv, float ref, vec2 radii, float turn) {
+    mat3 r = mat3(m);
+    vec3 a = r*(softAlong*radii.x);
+    vec3 b = r*(softAcross*radii.y);
+    float lit = 0.0;
+    for (int k = 0; k < SOFT_FILTER_TAPS; k++) {
+        vec2 t = vogelTurned(k, SOFT_FILTER_TAPS, turn);
+        vec3 o = a*t.x + b*t.y;
+        lit += pcf(map, uv + o.xy*0.5, ref + o.z);
+    }
+    return lit/float(SOFT_FILTER_TAPS);
+}
+
+//A map's texel along its coarser axis (blocks)
+float texelBlocks(sampler2D map, float xyScale) {
+    vec2 size = vec2(textureSize(map, 0));
+    return 2.0/(xyScale*min(size.x, size.y));
+}
+
+//The soft lookup: -1 where the blocker search found nothing in reach of a penumbra wider than the sharp lookup's (the caller keeps
+// the sharp one), else the visibility through a filter as wide as the blockers' distance asks, and at least softLeast
+float softLookup(sampler2D map, mat4 m, vec2 uv, float ref, vec2 slope, float xyScale, float zScale) {
+    float zOverXy = zScale/xyScale;
+    float searchClip = softParams.y*xyScale;
+    //The lookup's own texels first (a shadow narrower than the taps' spacing is never missed), then the disc
+    vec4 d = textureGather(map, uv, 0);
+    vec4 blocked = step(d, vec4(ref - 1e-7));
+    float blockerSum = dot(blocked, d);
+    float blockers = dot(blocked, vec4(1.0));
+    for (int k = 0; k < SOFT_SEARCH_TAPS; k++) {
+        vec2 o = searchClip*vogel(k, SOFT_SEARCH_TAPS);
+        float r = ref + dot(slope, o)*zOverXy;
+        d = textureGather(map, uv + o*0.5, 0);
+        blocked = step(d, vec4(r - 1e-7));
+        blockerSum += dot(blocked, d - (r - ref));
+        blockers += dot(blocked, vec4(1.0));
+    }
+    if (blockers <= 0.0) {
+        return 1.0;
+    }
+    if (blockers >= 4.0*float(SOFT_SEARCH_TAPS + 1)) {
+        return 0.0;
+    }
+    float above = max(ref - blockerSum/blockers, 0.0)/max(zScale, 1e-9);
+    float width = min(above*softParams.x, softParams.y);
+    float texel = texelBlocks(map, xyScale);
+    vec2 least = softLeast(texel);
+    vec2 radii = max(vec2(width), least);
+    if (radii.x < SOFT_MIN_TEXELS*texel) {
+        return -1.0;
+    }
+    float turn = softTurn*clamp((width - least.y)/max(least.y, 1e-6), 0.0, 1.0);
+    return softFilter(map, m, uv, ref, radii, turn);
+}
+
+//One map's visibility at clip (inside it): the sharp lookup (soft: as wide as its blockers' distance asks), mixed by fade into the wide
+// one, whose taps follow the receiver's plane (normal n) so a slope does not shadow itself
+float mapVisibility(sampler2D map, mat4 m, vec3 clip, vec3 n, float bias, float fade, float wideBlocks, bool soft) {
+    float ref = clip.z - bias;
+    vec2 uv = clip.xy*0.5 + 0.5;
+    float xyScale;
+    float zScale;
+    vec2 slope;
+    bool sloped = false;
+    float sharp = 0.0;
+    if (fade < 1.0) {
+        sharp = -1.0;
+        if (soft && softParams.x > 0.0) {
+            slope = receiverSlope(m, n, xyScale, zScale);
+            sloped = true;
+            sharp = softLookup(map, m, uv, ref, slope, xyScale, zScale);
+        } else if (soft) {
+            //Soft Shadows off: still the least width where the map's texels or the pixel are coarser than the leaves (no search)
+            slope = receiverSlope(m, n, xyScale, zScale);
+            sloped = true;
+            float texel = texelBlocks(map, xyScale);
+            vec2 least = softLeast(texel);
+            if (least.x >= SOFT_MIN_TEXELS*texel) {
+                sharp = softFilter(map, m, uv, ref, least, 0.0);
+            }
+        }
+        if (sharp < 0.0) {
+            sharp = pcf(map, uv, ref);
+        }
+    }
+    if (fade <= 0.0) {
+        return sharp;
+    }
+    if (!sloped) {
+        slope = receiverSlope(m, n, xyScale, zScale);
+    }
+    float radius = wideBlocks*xyScale*SHADOW_WIDE_SPREAD;
+    float wide = 0.0;
+    for (int k = 0; k < WIDE_TAPS; k++) {
+        vec2 o = radius*WIDE_OFFSETS[k];
+        wide += pcf(map, uv + o*0.5, ref + dot(slope, o)*zScale/xyScale);
+    }
+    return mix(sharp, wide/float(WIDE_TAPS), fade);
+}
+
+bool insideMap(vec3 clip) {
+    return max(abs(clip.x), abs(clip.y)) < 1.0 && clip.z >= 0.0 && clip.z <= 1.0;
+}
+
+//A cascade's visibility at view-space pos from its two maps (the second weighted by weightB, the sun-step crossfade), or -1 where
+// its first map does not cover pos; edge receives max(|ndc x|, |ndc y|)
+float cascade(sampler2D mapA, sampler2D mapB, mat4 mA, mat4 mB, float weightB, vec3 pos, vec3 n, float bias, float fade,
+              float wideBlocks, bool soft, out float edge) {
+    vec3 clip = (mA*vec4(pos, 1.0)).xyz;
+    edge = max(abs(clip.x), abs(clip.y));
+    if (!insideMap(clip)) {
+        return -1.0;
+    }
+    float v = mapVisibility(mapA, mA, clip, n, bias, fade, wideBlocks, soft);
+    if (weightB > 0.0) {
+        vec3 clipB = (mB*vec4(pos, 1.0)).xyz;
+        if (insideMap(clipB)) {
+            v = mix(v, mapVisibility(mapB, mB, clipB, n, bias, fade, wideBlocks, soft), weightB);
+        }
+    }
+    return v;
+}
+
+//The sun's visibility at view-space pos: the close cascade (only with the near one), then the near, then the far, each fading into the
+// next across its blend band; what no drawn cascade covers is lit. n is the receiver's normal, along which pos moves by each cascade's
+// normal offset. LightingMath.combineCascades mirrors the order and the blend.
+float sunVisibility(vec3 pos, vec3 n, float fade, float wideBlocks) {
+    float acc = 0.0;
+    float rest = 1.0;
+    float edge;
+    if (shadowParams.x > 0.5 && closeParams.x > 0.5) {
+        float v = cascade(shadowCloseMap, shadowCloseMapB, shadowClose, shadowCloseB, closeParams.w, pos + n*closeParams.y, n,
+                closeParams.z, fade, wideBlocks, true, edge);
+        if (v >= 0.0) {
+            float w = 1.0 - bandWeight(edge);
+            acc += rest*w*v;
+            rest *= 1.0 - w;
+        }
+    }
+    if (rest > 0.0 && shadowParams.x > 0.5) {
+        float v = cascade(shadowNearMap, shadowNearMapB, shadowNear, shadowNearB, shadowSteps.x, pos + n*shadowBias.x, n, shadowBias.y,
+                fade, wideBlocks, true, edge);
+        if (v >= 0.0) {
+            float w = 1.0 - bandWeight(edge);
+            acc += rest*w*v;
+            rest *= 1.0 - w;
+        }
+    }
+    if (rest > 0.0 && shadowParams.y > 0.5) {
+        float v = cascade(shadowFarMap, shadowFarMapB, shadowFar, shadowFarB, shadowSteps.y, pos + n*shadowBias.z, n, shadowBias.w, fade,
+                wideBlocks, false, edge);
+        if (v >= 0.0) {
+            float w = 1.0 - bandWeight(edge);
+            acc += rest*w*v;
+            rest *= 1.0 - w;
+        }
+    }
+    float visible = acc + rest;
+    //2026-10-29: the entities this frame drew shade what lies under them (one map around the camera, cleared every frame), fading
+    // out across the map's blend band
+    if (entityParams.x > 0.5 && visible > 0.0) {
+        vec3 clip = (shadowEntity*vec4(pos + n*entityParams.y, 1.0)).xyz;
+        if (insideMap(clip)) {
+            float e = mapVisibility(shadowEntityMap, shadowEntity, clip, n, entityParams.z, fade, wideBlocks, true);
+            visible *= mix(1.0, e, 1.0 - bandWeight(max(abs(clip.x), abs(clip.y))));
+        }
+    }
+    return visible;
+}
+
+int markAt(ivec2 p) {
+    return alphaCode(texelFetch(mainColour, p, 0).a);
+}
+
+//The distance of what lies behind a vanilla translucent surface (the depth before the translucents), -1 for nothing; past vanilla's far
+// plane the LOD before its translucents
+float behindDistance(float before, vec2 uv, ivec2 p) {
+    if (depthParams.y > 0.5 && before >= depthParams.x) {
+        float lod = texelFetch(lodOpaque, lodTexel(p, fullSize), 0).r;
+        return lod == FAR ? -1.0 : length(viewPosition(invLodProj, uv, lod));
+    }
+    return before == FAR ? -1.0 : length(viewPosition(invVanillaProj, uv, before));
+}
+
+float kindLength(float behind, float surface) {
+    return behind < 0.0 ? WATER_MAX_LENGTH : clamp(behind - surface, KIND_MIN_LENGTH, WATER_MAX_LENGTH);
+}
+
+//Whether the albedo image's value mark is a water mark at the translucent surface's depth (after)
+bool waterMarked(uint mark, float after) {
+    return mark != 0u && mark < WATER_MARK_LIMIT && abs(uintBitsToFloat(mark) - after) <= WATER_MARK_STEPS*DEPTH_STEP;
+}
+
+//B5: a horizontal vanilla translucent surface on a whole world y is ice/glass/slime, any other horizontal one water; vertical ones glass.
+// heightStep: how far one depth step moves the surface's world y (a coarser depth cannot tell a boundary: water); resolved false: the
+// depth is too coarse to rebuild a normal (water). 2026-11-09: waterMark 1 (marked water) or 0 (no mark: not water) decides alone;
+// -1 (no marks this frame) leaves it to the tests above
+float vanillaKind(float len, vec3 view, vec3 n, float heightStep, bool resolved, int waterMark) {
+    if (waterMark >= 0) {
+        return waterMark > 0 ? len : -len;
+    }
+    if (!resolved) {
+        return len;
+    }
+    if (abs(dot(n, upView.xyz)) < HORIZONTAL_MIN) {
+        return -len;
+    }
+    float y = upView.w + dot(view, upView.xyz);
+    return heightStep <= BOUNDARY_STEP_MAX && abs(y - floor(y + 0.5)) <= BOUNDARY_TOLERANCE ? -len : len;
+}
+
+void main() {
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(q, imageSize(lightOut)))) {
+        return;
+    }
+    fullSize = textureSize(mainDepth, 0);
+    ivec2 p = min(q*2, fullSize - 1);
+    bool sunOn = sunView.w > 0.5;
+    softTurn = TWO_PI*interleavedNoise(vec2(p) + 5.588238*softParams.z);
+    //Blocks one full-resolution pixel covers per block of distance
+    float pixelBlocks = 2.0/(max(abs(proj[1][1]), 1e-6)*float(fullSize.y));
+    int centreMark = markAt(p);
+
+    vec4 light = vec4(1.0, 1.0, SKY_DISTANCE, 0.0);
+    vec4 sun = vec4(1.0, 0.0, 0.0, 0.0);
+    float centreVisibility = 1.0;
+    vec3 view;
+    bool fromLod;
+    if (scenePositionFrom(p, fullSize, view, fromLod)) {
+        vec2 uv = pixelUvGl(p, fullSize);
+        bool lodOn = depthParams.y > 0.5;
+        float kind = 0.0;
+        bool vanillaTranslucent = false;
+        float vanillaLength = 0.0;
+        float vanillaHeightStep = 0.0;
+        float vanillaStride = 1.0;
+        int vanillaMark = -1;
+        if (!fromLod) {
+            float mainD = texelFetch(mainDepth, p, 0).r;
+            if (depthParams.z > 0.5) {
+                float before = texelFetch(beforeTranslucent, p, 0).r;
+                float after = texelFetch(afterTranslucent, p, 0).r;
+                //A translucent surface lies over the opaque one and nothing drawn later (particles) covers it
+                if (after < before && mainD >= after) {
+                    vanillaTranslucent = true;
+                    vec3 surface = viewPosition(invVanillaProj, uv, after);
+                    vanillaLength = kindLength(behindDistance(before, uv, p), length(surface));
+                    float probe = min(after + KIND_PROBE_STEPS*DEPTH_STEP, 1.0);
+                    float steps = max((probe - after)/DEPTH_STEP, 1.0);
+                    vec3 next = viewPosition(invVanillaProj, uv, probe);
+                    vanillaHeightStep = abs(dot(next - surface, upView.xyz))/steps;
+                    //The pixels the kind's normal spans: one depth step at most KIND_STEP_SHARE of the neighbours' spacing
+                    vanillaStride = abs(length(next) - length(surface))/steps/(KIND_STEP_SHARE*max(length(surface)*pixelBlocks, 1e-6));
+                    if (depthParams.w > 0.5) {
+                        vanillaMark = waterMarked(imageLoad(terrainAlbedo, p).r, after) ? 1 : 0;
+                    }
+                }
+            }
+            if (!vanillaTranslucent && lodOn) {
+                //B4: far LOD water whose main depth drifted a few steps from the LOD surface still shows the LOD
+                ivec2 lt = lodTexel(p, fullSize);
+                float lod = texelFetch(lodDepth, lt, 0).r;
+                if (lod != FAR && lod < texelFetch(lodOpaque, lt, 0).r) {
+                    vec3 l = viewPosition(invLodProj, uv, lod);
+                    float dv = length(view);
+                    float steps = abs(length(viewPosition(invVanillaProj, uv, min(mainD + LOD_WATER_DEPTH_STEPS*DEPTH_STEP, 1.0))) - dv);
+                    if (abs(length(l) - dv) <= max(LOD_WATER_MATCH_MIN, steps)) {
+                        view = l;
+                        fromLod = true;
+                    }
+                }
+            }
+        }
+        vec3 n;
+        if (fromLod) {
+            ivec2 lt = lodTexel(p, fullSize);
+            uint lodPacked = texelFetch(lodLight, lt, 0).r;
+            n = lodFaceNormal(lodPacked, eastView.xyz, upView.xyz);
+            float lod = texelFetch(lodDepth, lt, 0).r;
+            float lodO = texelFetch(lodOpaque, lt, 0).r;
+            //B5: an LOD translucent is water where DH drew water (lodLight's water bit: the front translucent fragment's, written with its
+            // depth); ice, glass and slime are not. 2026-11-13 (session 17): until
+            // then every LOD translucent was water, so frozen lakes and seas past the render distance took the water's look; eca8547's
+            // water marks covered the vanilla terrain only
+            if (lod < lodO) {
+                float lodLength = kindLength(lodO == FAR ? -1.0 : length(viewPosition(invLodProj, uv, lodO)), length(view));
+                kind = lodWater(lodPacked) ? lodLength : -lodLength;
+            }
+        } else {
+            n = snapNormal(depthNormal(mainDepth, invVanillaProj, p, fullSize, view), eastView.xyz, upView.xyz);
+            if (vanillaTranslucent) {
+                bool resolved = vanillaStride <= KIND_STRIDE_MAX;
+                vec3 kindNormal = resolved && vanillaStride > 1.0
+                        ? snapNormal(depthNormalStride(mainDepth, invVanillaProj, p, fullSize, view, int(ceil(vanillaStride))), eastView.xyz, upView.xyz)
+                        : n;
+                kind = vanillaKind(vanillaLength, view, kindNormal, vanillaHeightStep, resolved, vanillaMark);
+            }
+        }
+        float dist = length(view);
+        float bpp = dist*pixelBlocks;
+        float g = 1.0;
+        float v = 1.0;
+        vec3 used = n;
+        if (sunOn) {
+            float sf = shadowFade(bpp);
+            float wide = wideRadius(bpp);
+            if (centreMark == PLANT_ALPHA_CODE) {
+                //B13: lit as if facing the sun, its own visibility
+                used = sunView.xyz;
+                setFootprint(view, used, bpp);
+                v = sunVisibility(view, used, sf, wide);
+            } else {
+                //2026-11-08: light sources too (the composite lights their texels that are no light as any block's)
+                float cf = kind != 0.0 ? 0.0 : contrastFade(bpp);
+                float nl = grazingNDotL(dot(n, sunView.xyz));
+                if (kind == 0.0) {
+                    g = mix(relativeFacing(nl, dot(upView.xyz, sunView.xyz)), 1.0, cf);
+                }
+                //A face turned away from the sun is not looked up (its own block shadows it); one the rays run along is (see
+                // GRAZING_NDOTL); far away the lookup leans toward the ground's normal, as the facing does
+                setFootprint(view, leanNormal(n, upView.xyz, cf), bpp);
+                v = g > 0.0 || nl == 0.0 ? sunVisibility(view, leanNormal(n, upView.xyz, cf), sf, wide) : 0.0;
+            }
+        }
+        centreVisibility = v;
+        light = vec4(1.0, g, dist, kind);
+        sun = vec4(v, used);
+    }
+    imageStore(lightOut, q, light);
+    imageStore(sunOut, q, sun);
+
+    //B13: each full-resolution pixel of q that is a plant gets its own visibility, every other one -1
+    for (int k = 0; k < 4; k++) {
+        ivec2 pp = q*2 + ivec2(k & 1, k >> 1);
+        if (any(greaterThanEqual(pp, fullSize))) {
+            continue;
+        }
+        float plant = -1.0;
+        if ((k == 0 ? centreMark : markAt(pp)) == PLANT_ALPHA_CODE) {
+            vec3 pv;
+            if (k == 0) {
+                plant = light.b >= 0.0 ? centreVisibility : -1.0;
+            } else if (scenePosition(pp, fullSize, pv)) {
+                float bpp = length(pv)*pixelBlocks;
+                softTurn = TWO_PI*interleavedNoise(vec2(pp) + 5.588238*softParams.z);
+                setFootprint(pv, sunView.xyz, bpp);
+                plant = sunOn ? sunVisibility(pv, sunView.xyz, shadowFade(bpp), wideRadius(bpp)) : 1.0;
+            }
+        }
+        imageStore(plantSunOut, pp, vec4(plant));
+    }
+}
