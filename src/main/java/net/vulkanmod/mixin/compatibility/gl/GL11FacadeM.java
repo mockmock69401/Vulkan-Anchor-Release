@@ -2329,7 +2329,8 @@ public class GL11FacadeM {
 
     @Overwrite(remap = false)
     public static int glGetTexLevelParameteri(@NativeType("GLenum") int target, @NativeType("GLint") int level, @NativeType("GLenum") int pname) {
-        return 0;
+        //2026-12-13: a proxy's answer is what the last proxy glTexImage* recorded (UniversalCraft's maximum texture size probe)
+        return net.vulkanmod.gl.GlTexture.isProxyTarget(target) ? net.vulkanmod.gl.GlTexture.getTexLevelParameter(target, level, pname) : 0;
     }
 
     @Overwrite(remap = false)

@@ -728,7 +728,14 @@ class SceneCompositeTest {
         assertTrue(COMP.contains("return mix(rainFog, lit, exp(-k*k*amount));") && COMP.contains("lit = weatherFogOver(a, lit, dir, dist, amount);"));
         //2026-11-15 (session 25): far terrain fogs into the horizon's own colour, the one the sky meets it in (no blue band from vanilla's
         // biome fog hue): a fully fogged far wall is the atmosphere's fog colour whatever vanilla's fog colour is
-        assertTrue(COMP.contains("vec3 rainFog = fogColour(a, dir);") && !COMP.contains("rainFog = vanillaFog.rgb"));
+        assertTrue(COMP.contains("vec3 rainFog = skyBelow(a, dir, fogColour(a, dir), vec3(0.0));") && !COMP.contains("rainFog = vanillaFog.rgb"));
+        //2026-12-12: below the horizon it is dimmed as the sky there is (seen from above the fogged edge was paler than the sky past it)
+        AtmosphereMath.Atmosphere a = SceneCompositeMath.atmosphere(rain);
+        float[] down = dir(0, -0.3f, 1), level = dir(0, 0.05f, 1);
+        float[] fogDown = AtmosphereMath.skyBelow(a, down, AtmosphereMath.fogColour(a, down), new float[3]);
+        float[] fogLevel = AtmosphereMath.skyBelow(a, level, AtmosphereMath.fogColour(a, level), new float[3]);
+        assertTrue(PostMath.luminance(fogDown[0], fogDown[1], fogDown[2]) < PostMath.luminance(fogLevel[0], fogLevel[1], fogLevel[2]) * 0.95f);
+        assertArrayEquals(AtmosphereMath.fogColour(a, level), fogLevel, 1e-6f, "above the horizon as before");
     }
 
     // ---- 6c. 2026-10-28: block glow and ore glow (slot 33) ----
@@ -997,8 +1004,9 @@ class SceneCompositeTest {
         //2026-11-09 (session 5): the round discs and the aurora join the sky under the far clouds; with the square shape moonDisc is 0 and
         // vanillaMoonKept 1 (vanilla's moon is kept through vanillaStars)
         //Session 12: the stars (times the picked star colour in the .TINTED build) in the same place of the sum
+        //2026-12-12: the vanilla moon's mask measured from the packs' moon art (MoonArt, starTint.w)
         //2026-12-14: and vanilla's sun dropped (vanillaSunKept)
-        assertTrue(COMP.contains("vec3 stars = vanillaStars(a, dir, scene, vanillaSky, vanillaFog, starGate)*vanillaMoonKept(a, dir, celestial)*vanillaSunKept(a, dir);"));
+        assertTrue(COMP.replace("\r\n", "\n").contains("vec3 stars = vanillaStars(a, dir, scene, vanillaSky, vanillaFog, starGate)*vanillaMoonKept(a, dir, celestial, vanillaMoonMask(starTint.w))\n                *vanillaSunKept(a, dir);"));
         assertTrue(COMP.contains("vec3 sky = skyBelow(a, dir, skyColour(a, dir), sunGlow(a, dir)) + sunDisc(a, dir, celestial) + moonDisc(a, dir, celestial) + stars;"));
         //2026-11-25: the far clouds over it, the aurora added only where they leave it showing
         assertTrue(COMP.contains("vec4 cloud = farClouds(a, dir, HAZE_MAX_DISTANCE, p);"));

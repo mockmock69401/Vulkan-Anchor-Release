@@ -59,9 +59,12 @@ public final class CelestialUniforms {
     /** The jitter phase's turn per frame with TAA (the golden ratio's fraction: well spread samples over frames). */
     public static final float GOLDEN_TURN = 0.618034f;
 
-    /** The kind of sky the dimension has: a sun (the Overworld's), the End's, or neither (the Nether, a modded sky). */
+    /**
+     * The kind of sky the dimension has: a sun (the Overworld's), the End's, neither (the Nether, a modded sky), or (2026-12-12) one a
+     * mod draws itself through Fabric API's DimensionRenderingRegistry (Ad Astra's planets), kept as drawn (WaterMath.CELESTIAL_OWN_SKY).
+     */
     public enum Sky {
-        SUN, END, NONE
+        SUN, END, NONE, OWN
     }
 
     /**
@@ -88,6 +91,13 @@ public final class CelestialUniforms {
             for (int i = 0; i < 3; i++) {
                 if (w.has(tintSlot + i)) w.putVec4(tintSlot + i, this.tints[i * 4], this.tints[i * 4 + 1], this.tints[i * 4 + 2], this.tints[i * 4 + 3]);
             }
+        }
+
+        /** 2026-12-12: a copy with the vanilla moon's measured mask (MoonArt) in the star tint's w; 0 keeps the default size. */
+        public Values withVanillaMoonMask(float mask) {
+            float[] t = this.tints.clone();
+            t[23] = Float.isFinite(mask) && mask > 0 ? mask : 0;
+            return new Values(this.celestial, this.aurora, t);
         }
 
         public boolean auroraOn() {
@@ -146,7 +156,8 @@ public final class CelestialUniforms {
                                  double seconds, long frame, boolean taa) {
         if (s == null || !s.enabled()) return off();
         //z, w: the round sun's and moon's size (water.glsl sunScale, moonScale)
-        float[] celestial = {s.celestialShape() == SHAPE_ROUND ? WaterMath.CELESTIAL_ROUND : 0, Math.floorMod(moonPhase, 8), s.sunSize(), s.moonSize()};
+        float shape = sky == Sky.OWN ? WaterMath.CELESTIAL_OWN_SKY : s.celestialShape() == SHAPE_ROUND ? WaterMath.CELESTIAL_ROUND : 0;
+        float[] celestial = {shape, Math.floorMod(moonPhase, 8), s.sunSize(), s.moonSize()};
         float strength = auroraStrength(s, sky, sunHeight, rain, thunder, climate);
         float[] aurora = new float[4];
         if (strength > 0) {

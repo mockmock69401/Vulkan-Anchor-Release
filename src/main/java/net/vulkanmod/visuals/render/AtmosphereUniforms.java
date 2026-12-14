@@ -40,8 +40,13 @@ public final class AtmosphereUniforms {
     public static final int LOOK = 29;
     /** 2026-10-21: the border fog with no LODs drawn: x its start, y its end (horizontal blocks), z 1 when on, w 0. */
     public static final int BORDER = 30;
-    /** The border fog starts at this share of the render distance and is full at its end. */
-    public static final float BORDER_START_SHARE = 0.75f, BORDER_END_SHARE = 1.0f;
+    /**
+     * 2026-12-12: the border fog is vanilla's
+     * terrain fog band, the last tenth of the render distance kept between BORDER_MIN and BORDER_MAX blocks (FogRenderer.setupFog),
+     * full at its end. It started at three quarters of the render distance (64 blocks of a 256-block view going into the horizon's
+     * fog colour).
+     */
+    public static final float BORDER_SHARE = 0.1f, BORDER_MIN = 4f, BORDER_MAX = 64f;
     /** Reserved composite slots, written as 0 (2026-10-28: 31 and 32 are LightingUniforms' block and moon light now). */
     public static final int RESERVED_FIRST = 34, RESERVED_LAST = 34;
     public static final int BLOCK_FLOATS = AtmosphereMath.Atmosphere.VEC4S * 4;
@@ -276,7 +281,9 @@ public final class AtmosphereUniforms {
     /** The BORDER slot: the border fog, and in .w the weather fog's density (weatherFog). */
     public static float[] border(boolean lodValid, float mode, float renderDistance, float weatherFog) {
         boolean on = !lodValid && mode == AtmosphereMath.ATMOSPHERE_SKY && renderDistance > 0 && Float.isFinite(renderDistance);
-        return on ? new float[]{renderDistance * BORDER_START_SHARE, renderDistance * BORDER_END_SHARE, 1, weatherFog} : new float[]{0, 0, 0, weatherFog};
+        if (!on) return new float[]{0, 0, 0, weatherFog};
+        float band = Math.max(BORDER_MIN, Math.min(BORDER_MAX, renderDistance * BORDER_SHARE));
+        return new float[]{Math.max(0, renderDistance - band), renderDistance, 1, weatherFog};
     }
 
     public static boolean active(AtmosphereFrame frame, long serial, boolean hasSky) {
@@ -293,12 +300,21 @@ public final class AtmosphereUniforms {
      */
     public static Values compute(PostProcessSettings settings, AtmosphereFrame frame, long serial, boolean hasSky, boolean lodSizeMatches,
                                  float moonStrength) {
+        return compute(settings, frame, serial, hasSky, lodSizeMatches, moonStrength, false);
+    }
+
+    /**
+     * 2026-12-12: noSkyLight, the overworld's sky drawn in a dimension without sky light (DimensionSkies.SKY_WITHOUT_SKY_LIGHT): its
+     * terrain takes the exposures of one without sky light (look).
+     */
+    public static Values compute(PostProcessSettings settings, AtmosphereFrame frame, long serial, boolean hasSky, boolean lodSizeMatches,
+                                 float moonStrength, boolean noSkyLight) {
         if (frame == null || frame.serial() != serial) {
             return new Values(false, new Matrix4f(), new Matrix4f(), new Matrix4f(), new float[BLOCK_FLOATS], 0, new float[3], 0.5f, 0.5f, new float[12],
                     new float[4], new float[3], false, 0);
         }
         float[] block = block(settings, frame, hasSky);
-        float[] look = look(settings, frame, block);
+        float[] look = look(settings, frame, block, noSkyLight);
         if (drawsNothing(settings)) block = none(block);
         float[] screen = sunScreen(frame);
         float shafts = shafts(settings, frame, block, screen);
@@ -357,9 +373,20 @@ public final class AtmosphereUniforms {
      * overcast share (ATMOSPHERE_SKY only) and mode, which the composite's exposures follow whether or not the atmosphere is drawn.
      */
     static float[] look(PostProcessSettings s, AtmosphereFrame f, float[] drawn) {
+        return look(s, f, drawn, false);
+    }
+
+    /**
+     * 2026-12-12: noSkyLight, the
+     * overworld's sky drawn without sky light, follows ATMOSPHERE_NO_SKY's exposures (NO_SKY_EXPOSURE on the terrain, as in the Nether)
+     * instead of the sky-lit ones, which saw the whole dimension as a cave.
+     */
+    static float[] look(PostProcessSettings s, AtmosphereFrame f, float[] drawn, boolean noSkyLight) {
         float weight = s != null && s.enabled() ? clamp01(s.sunShading()) : 0;
-        float overcast = drawn[3] == AtmosphereMath.ATMOSPHERE_SKY ? drawn[7] : 0;
-        return new float[]{weight, f.cameraInWater() ? 1 : 0, overcast, drawn[3]};
+        boolean sky = drawn[3] == AtmosphereMath.ATMOSPHERE_SKY;
+        float overcast = sky && !noSkyLight ? drawn[7] : 0;
+        float mode = sky && noSkyLight ? AtmosphereMath.ATMOSPHERE_NO_SKY : drawn[3];
+        return new float[]{weight, f.cameraInWater() ? 1 : 0, overcast, mode};
     }
 
     /**

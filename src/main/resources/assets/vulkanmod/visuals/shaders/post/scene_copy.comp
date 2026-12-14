@@ -193,7 +193,7 @@ layout(location = 58) uniform vec4 pbrParams;
 // texels and LabPBR emission), exactly 1 at its default, w 0; read only by postSceneCopy.TINTED, like the tints above
 layout(location = 59) uniform vec4 glowTint;
 //2026-11-11 (session 12): CelestialUniforms' STAR_TINT, the picked star colour's tint on vanilla's stars (water.glsl vanillaStarTint),
-// exactly 1 at its default, w 0; read only by postSceneCopy.TINTED
+// exactly 1 at its default; rgb read only by postSceneCopy.TINTED. 2026-12-12: w the vanilla moon's mask (MoonArt; 0: the default size)
 layout(location = 60) uniform vec4 starTint;
 //2026-11-12 (session 14 follow-up): x 1 while the far clouds come from the half-size image (.SKY_HALF ran), y 1 while the aurora does;
 // 2026-11-25: z 1 while skyHalfHistory holds the last frame's clouds, w 1 while auroraFootprintMap was written this frame
@@ -244,6 +244,9 @@ layout(location = 81) uniform vec4 endSkyParams;
 layout(location = 82) uniform vec4 endLightParams;
 //2026-11-24, LightingUniforms CAVE: rgb the cave light colour's tint (1: none), w the light reach (1: vanilla's; palettelight.glsl)
 layout(location = 83) uniform vec4 caveLight;
+//2026-12-13, EndBiomeTint: xyz the End biome's fog colour around the camera (display sRGB 0..1), w the share of such biomes around
+// it (0 among vanilla's End biomes and outside the End: the End sky as before; endsky.glsl endBiomeHue)
+layout(location = 88) uniform vec4 endBiomeParams;
 
 //Session 8 follow-up: a light source's glow in the colour of the light it casts (glowTint; the plain builds leave it)
 vec3 tintedGlow(vec3 glow) {
@@ -1045,7 +1048,10 @@ vec3 weatherFogOver(Atmosphere a, vec3 lit, vec3 dir, float dist, float amount) 
     //2026-11-15 (session 25): the
     // horizon's own fog colour (the overcast, the picked fog tint and a storm's dust or snow tint), so fogged terrain meets the sky; vanilla's
     // biome fog hue (blue-grey) is no longer laid over it
-    vec3 rainFog = fogColour(a, dir);
+    //2026-12-12: below
+    // the horizon dimmed downward as the sky there is (skyBelow), or seen from above the fogged terrain's edge stood out paler than the
+    // sky past it
+    vec3 rainFog = skyBelow(a, dir, fogColour(a, dir), vec3(0.0));
     float k = borderFog.w*min(dist, HAZE_MAX_DISTANCE);
     return mix(rainFog, lit, exp(-k*k*amount));
 }
@@ -1071,7 +1077,7 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
         if (!atmosphereOn(a) || abs(a.sun.w - ATMOSPHERE_NO_SKY) < 0.5) {
             //2026-11-23: the End's own sky and its stars (endsky.glsl) in place of vanilla's box
             float pixelAngle = 2.0*abs(invVanillaProj[1][1])/float(size.y);
-            vec3 back = endSkyParams.x > 0.5 ? endSky(dir, endSkyParams.x, pixelAngle, dimensionParams.w) : scene;
+            vec3 back = endSkyParams.x > 0.5 ? endSky(dir, endSkyParams.x, pixelAngle, dimensionParams.w, endBiomeParams) : scene;
             //Session 19: the End's galaxy behind its aurora (dimensionParams.x 0 elsewhere: nothing evaluated); the Anime sky leaves the
             // band out (endSkyBand, endSkyStars)
             vec3 stars = dimensionParams.x > 0.0 ? galaxy(dir, dimensionParams.x*endSkyStars(endSkyParams.x), pixelAngle,
@@ -1079,11 +1085,17 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
             //2026-11-24: the aurora fainter over the Space sky (endSkyAurora)
             return vec4((back + stars + auroraScreen(dir, p)*endSkyAurora(endSkyParams.x))*underwaterExposure(), 0.0);
         }
+        //2026-12-12: a mod's own sky (Ad Astra's planets: their sun, planets and stars) as it drew it, under the far clouds
+        if (celestialOwnSky(celestial)) {
+            vec4 ownCloud = farClouds(a, dir, HAZE_MAX_DISTANCE, p);
+            return vec4((scene*(1.0 - ownCloud.a) + ownCloud.rgb)*underwaterExposure(), 0.0);
+        }
         //Session 5: the round discs (the round moon replaces vanilla's square one, which vanillaMoonKept drops) and the aurora, under
         // the far clouds
         //Session 12: the picked star colour on the stars (the .TINTED build)
         //2026-12-14: and none of vanilla's sun (vanillaSunKept)
-        vec3 stars = vanillaStars(a, dir, scene, vanillaSky, vanillaFog, starGate)*vanillaMoonKept(a, dir, celestial)*vanillaSunKept(a, dir);
+        vec3 stars = vanillaStars(a, dir, scene, vanillaSky, vanillaFog, starGate)*vanillaMoonKept(a, dir, celestial, vanillaMoonMask(starTint.w))
+                *vanillaSunKept(a, dir);
 #ifdef ATMOSPHERE_TINTS
         stars *= vanillaStarTint(a, dir, starTint);
 #endif
@@ -1395,7 +1407,7 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
             lit *= caveTint(caveLight.rgb, skyT, blockT);
         }
         if (endSkyParams.x > 0.5) {
-            lit = endGround(lit, endSkyParams.x, blockT);
+            lit = endGround(lit, endSkyParams.x, blockT, endBiomeParams);
             //2026-11-24: the bright star's shadows (endStarShade; the pass ran for the star alone: EndStarLight)
             if (endLightParams.y > 0.0 && passRan) {
                 lit = endStarShade(lit, plant && plantSun >= 0.0 ? plantSun : lt.y, endLightParams.y, blockT);

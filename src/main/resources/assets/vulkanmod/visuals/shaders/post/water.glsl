@@ -167,6 +167,24 @@ const float MOON_EARTHSHINE = 0.02;
 //The round moon hides vanilla's square moon in the composite: vanilla's moon residue (vanillaStars) is dropped inside the square of half
 // size VANILLA_MOON_MASK around the moon (vanilla's moon art fills about 0.045; a little more for its soft edge)
 const float VANILLA_MOON_MASK = 0.056;
+//2026-12-12 (Prominence II's Ashen pack: lines above and below the round moon): the mask measured from the resource packs' moon art
+// (MoonArt, in the star tint's w); 0 for VANILLA_MOON_RADIUS.
+//2026-12-13: the mask is a disc of that radius, reaching every texel the art lights at
+// all. Ashen's moon wears a soft halo (1 to 20 of 255), which the square mask cut out only where the art was bright, so the rest of
+// the halo, raised by the night's exposure, showed a square around the round moon. Vanilla's art reaches 0.071 at its corners.
+const float VANILLA_MOON_RADIUS = 0.078;
+float vanillaMoonMask(float measured) {
+    return measured > 0.0 ? measured : VANILLA_MOON_RADIUS;
+}
+
+//How much of direction dir lies inside the disc of radius r facing centre (vanilla's moon art's mask: round, soft edge)
+float moonArtCover(vec3 dir, vec3 centre, float r) {
+    vec2 uv;
+    if (!discPlane(dir, centre, uv)) {
+        return 0.0;
+    }
+    return 1.0 - smoothstep(r - DISC_EDGE, r + DISC_EDGE, length(uv));
+}
 
 // ---- 2026-11-12 (session 15): the round moon's face ----
 //Session 10 drew a procedural face (maria caps, named craters, a crater grid); session 15 reads the real one: MoonFace's texture (binding
@@ -202,8 +220,23 @@ const float MOON_LIMB = 0.985;
 // soft edge past the limb reads its outermost ring, which drew radial streaks at a zoomed terminator; this level is smooth along it
 const float MOON_EDGE_LOD = 5.0;
 
+//2026-12-13: a point of the disc plane (discPlane: x along world z, the south; y along the path, the way the moon moves) in the face's
+// frame (moonShape: lunar east -x, north -y): lunar east-west along the path, east of the face toward the way the moon moves (west on
+// the sky, as seen from the northern hemisphere) and lunar north toward world -z (the north)
+vec2 moonFaceFrame(vec2 uv) {
+    return vec2(-uv.y, uv.x);
+}
+
 bool celestialRound(vec4 celestial) {
     return celestial.x > CELESTIAL_ROUND*0.5;
+}
+
+//2026-12-12 (Ad Astra's Moon and Glacio): the celestial slot's x at CELESTIAL_OWN_SKY
+// when a mod draws the dimension's sky itself (Fabric API's DimensionRenderingRegistry sky renderer): the composite keeps its sky
+// pixels as drawn (only the far clouds over them), with no disc, star or aurora of its own
+const float CELESTIAL_OWN_SKY = -1.0;
+bool celestialOwnSky(vec4 celestial) {
+    return celestial.x < CELESTIAL_OWN_SKY*0.5;
 }
 
 //The round sun's and moon's size (1 = 100%; a slot nobody wrote is 0: 1)
@@ -278,6 +311,12 @@ float moonShape(vec3 dir, vec3 centre, vec4 celestial) {
     if (!(cover > 0.0)) {
         return 0.0;
     }
+    //2026-12-13: the face's frame (below: lunar east -x, north -y, lit
+    // toward +x waning) turned onto the sky so that lunar east-west lies along the moon's path and lunar north toward world -z: the lit
+    // limb points along the path toward where the sun would be, behind the moon (east) while it wanes and ahead (west) while it waxes,
+    // so its tilt against the horizon changes with the phase and as the moon crosses the sky, as the real one's does. It was lit
+    // across the path (along world z), as vanilla's art is
+    uv = moonFaceFrame(uv);
     //Session 10: the face is lit no further out than MOON_LIMB (the soft edge's outer half was read at the limb itself, z 0, where the
     // new moon's terminator lit a thin bright ring). Session 15: the texture is read out to the limb itself (held at MOON_LIMB, the
     // soft edge stretched one texel ring into radial streaks); past it the bake holds the limb smoothed around the circle
@@ -318,11 +357,11 @@ float moonShape(vec3 dir, vec3 centre, vec4 celestial) {
 
 //vanillaStars' residue kept along dir: all of it with the square moon; with the round moon none inside vanilla's square moon (W6 draws the
 // moon itself, moonDisc). 0..1
-float vanillaMoonKept(Atmosphere a, vec3 dir, vec4 celestial) {
+float vanillaMoonKept(Atmosphere a, vec3 dir, vec4 celestial, float mask) {
     if (!celestialRound(celestial)) {
         return 1.0;
     }
-    return 1.0 - discCover(dir, -a.sun.xyz, VANILLA_MOON_MASK);
+    return 1.0 - moonArtCover(dir, -a.sun.xyz, mask);
 }
 
 //2026-12-14: vanillaStars' residue kept along dir: none inside vanilla's sun
@@ -337,7 +376,7 @@ float vanillaSunKept(Atmosphere a, vec3 dir) {
 //2026-11-11 (session 12): the picked star colour's tint (tint.rgb) on vanillaStars' residue along dir: all of it outside vanilla's square
 // moon, none inside (the square moon keeps its own white; the round one drops that square anyway, vanillaMoonKept)
 vec3 vanillaStarTint(Atmosphere a, vec3 dir, vec4 tint) {
-    return mix(tint.rgb, vec3(1.0), discCover(dir, -a.sun.xyz, VANILLA_MOON_MASK));
+    return mix(tint.rgb, vec3(1.0), moonArtCover(dir, -a.sun.xyz, vanillaMoonMask(tint.w)));
 }
 
 //The sun disc's brightness (scene units): SUN_DISC_LUMINANCE times the sky's sunlight tint at luminance 1, gone in rain (the overcast

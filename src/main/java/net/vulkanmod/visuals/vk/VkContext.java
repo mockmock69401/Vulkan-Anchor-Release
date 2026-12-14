@@ -141,17 +141,67 @@ public final class VkContext {
      */
     private static final java.util.Map<String, ByteBuffer> SPIRV = new java.util.HashMap<>();
 
+    /** 2026-12-13: the entries this run used (written to SpirvCacheFile), and whether some were compiled since the last write. */
+    private static final java.util.Set<String> SPIRV_USED = new java.util.HashSet<>();
+    private static boolean spirvRead, spirvUnsaved;
+    /** 2026-12-13: compiles and the time they took since spirvStats last read them, and entries read from the file. */
+    private static int spirvCompiles, spirvFromFile;
+    private static long spirvCompileNanos;
+
     /** SPIR-V bytes; the returned buffer stays valid for the game run (shader modules are created right after). */
     public static synchronized ByteBuffer spirv(String name, String source, SPIRVUtils.ShaderKind kind) {
+        if (!spirvRead) {
+            spirvRead = true;
+            for (var e : SpirvCacheFile.load(spirvCacheVersion()).entrySet()) {
+                ByteBuffer b = org.lwjgl.system.MemoryUtil.memAlloc(e.getValue().length);
+                b.put(e.getValue()).flip();
+                SPIRV.put(e.getKey(), b);
+            }
+            spirvFromFile = SPIRV.size();
+        }
         String key = spirvKey(name, source, kind.name());
         ByteBuffer cached = SPIRV.get(key);
         if (cached == null) {
+            long t0 = System.nanoTime();
             ByteBuffer code = SPIRVUtils.compileShader(name, source, kind).bytecode();
+            spirvCompileNanos += System.nanoTime() - t0;
+            spirvCompiles++;
             cached = org.lwjgl.system.MemoryUtil.memAlloc(code.remaining());
             cached.put(code.duplicate()).flip();
             SPIRV.put(key, cached);
+            spirvUnsaved = true;
         }
+        SPIRV_USED.add(key);
         return cached.duplicate();
+    }
+
+    /** The file's version: the mod's (another build may compile differently). */
+    static String spirvCacheVersion() {
+        return net.vulkanmod.Initializer.getVersion();
+    }
+
+    /** 2026-12-13: compiles since the last call, their time, and the entries the file gave ("SPIR-V: 3 compiled in 41 ms, 120 cached"). */
+    public static synchronized String spirvStats() {
+        String s = "SPIR-V: " + spirvCompiles + " compiled in " + spirvCompileNanos / 1_000_000 + " ms, " + (SPIRV_USED.size() - spirvCompiles)
+                + " of " + SPIRV.size() + " cached (" + spirvFromFile + " from the file)";
+        spirvCompiles = 0;
+        spirvCompileNanos = 0;
+        return s;
+    }
+
+    /** 2026-12-13: writes the entries this run used to SpirvCacheFile on a background thread, when some were compiled since. */
+    public static synchronized void saveSpirvCache() {
+        if (!spirvUnsaved) return;
+        spirvUnsaved = false;
+        java.util.Map<String, byte[]> entries = new java.util.LinkedHashMap<>();
+        for (String key : SPIRV_USED) {
+            ByteBuffer b = SPIRV.get(key);
+            if (b == null) continue;
+            byte[] bytes = new byte[b.remaining()];
+            b.duplicate().get(bytes);
+            entries.put(key, bytes);
+        }
+        SpirvCacheFile.saveInBackground(spirvCacheVersion(), entries);
     }
 
     /** Session 7: the SPIR-V cache's key: the stage kind, the name and a SHA-256 of the whole source (defines included). */

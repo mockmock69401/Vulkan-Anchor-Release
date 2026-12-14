@@ -227,7 +227,7 @@ class EndSkyTest {
         assertEquals(81, DimensionUniforms.COPY_END_SKY);
         assertTrue(COPY.contains("#import <vulkanmod:visuals/post/endsky.glsl>"));
         assertTrue(COPY.indexOf("#import <vulkanmod:visuals/post/galaxy.glsl>") < COPY.indexOf("#import <vulkanmod:visuals/post/endsky.glsl>"));
-        assertTrue(COPY.contains("vec3 back = endSkyParams.x > 0.5 ? endSky(dir, endSkyParams.x, pixelAngle, dimensionParams.w) : scene;"));
+        assertTrue(COPY.contains("vec3 back = endSkyParams.x > 0.5 ? endSky(dir, endSkyParams.x, pixelAngle, dimensionParams.w, endBiomeParams) : scene;"));
     }
 
     /** 2026-11-24: the Space sky's aurora fainter, the Anime one's and vanilla's sky's as before. */
@@ -492,7 +492,7 @@ class EndSkyTest {
         assertEquals(0.5, ground(dim, true, 0)[1] / space[1], 1e-6, "the texture's light and dark kept");
         double[] torch = ground(stone, true, 14);
         for (int i = 0; i < 3; i++) assertEquals(stone[i], torch[i], 1e-9, "block-lit ground keeps its colour");
-        assertTrue(COPY.contains("lit = endGround(lit, endSkyParams.x, blockT);"));
+        assertTrue(COPY.contains("lit = endGround(lit, endSkyParams.x, blockT, endBiomeParams);"));
         String f = END.substring(END.indexOf("vec3 endGround("));
         assertTrue(f.contains("if (!space && !horror && abs(style - END_SKY_ANIME) >= 0.5) {"), "vanilla's End sky: unchanged");
     }

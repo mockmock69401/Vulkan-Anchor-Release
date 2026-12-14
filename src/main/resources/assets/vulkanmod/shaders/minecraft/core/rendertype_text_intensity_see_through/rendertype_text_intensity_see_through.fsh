@@ -18,8 +18,7 @@ layout(location = 0) out vec4 fragColor;
 void main() {
     float r;
     if (TextAntialias > 0.5) {
-        float footprint;
-        r = textCoverageAt(textSample(Sampler0, texCoord0, footprint).r, footprint, textPerspective);
+        r = textIntensity(Sampler0, texCoord0, textPerspective);
     } else {
         r = texture(Sampler0, texCoord0).r;
     }

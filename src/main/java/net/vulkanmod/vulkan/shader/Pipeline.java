@@ -139,9 +139,12 @@ public abstract class Pipeline {
             int bindingsSize = this.buffers.size() + imageDescriptors.size();
 
             VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(bindingsSize, stack);
+            //2026-12-13: filled in order, as a binding's number need not be its place (a legacy shader without uniforms has no UBO
+            // at binding 0, its samplers at 1 and 2: indexed by number they ran past the end)
+            int n = 0;
 
             for (UBO ubo : this.buffers) {
-                VkDescriptorSetLayoutBinding uboLayoutBinding = bindings.get(ubo.getBinding());
+                VkDescriptorSetLayoutBinding uboLayoutBinding = bindings.get(n++);
                 uboLayoutBinding.binding(ubo.getBinding());
                 uboLayoutBinding.descriptorCount(1);
                 uboLayoutBinding.descriptorType(ubo.getType());
@@ -150,7 +153,7 @@ public abstract class Pipeline {
             }
 
             for (ImageDescriptor imageDescriptor : this.imageDescriptors) {
-                VkDescriptorSetLayoutBinding samplerLayoutBinding = bindings.get(imageDescriptor.getBinding());
+                VkDescriptorSetLayoutBinding samplerLayoutBinding = bindings.get(n++);
                 samplerLayoutBinding.binding(imageDescriptor.getBinding());
                 samplerLayoutBinding.descriptorCount(1);
                 samplerLayoutBinding.descriptorType(imageDescriptor.getType());
@@ -414,7 +417,7 @@ public abstract class Pipeline {
                     // attachment of the pass being drawn is sampled through a copy of it (AttachmentSampling)
                     if (imageDescriptor.isReadOnlyLayout) {
                         VulkanImage sampled = AttachmentSampling.prepare(image);
-                        view = sampled == image ? imageDescriptor.getImageView(image) : sampled.getImageView();
+                        view = sampled == image ? imageDescriptor.getImageView(image) : sampled.getSampledImageView();
                     } else {
                         view = imageDescriptor.getImageView(image);
                     }

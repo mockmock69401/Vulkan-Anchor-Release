@@ -122,6 +122,9 @@ public final class VisualsRenderer {
     private final PortalLights portals = new PortalLights();
     /** 2026-11-09 (session 5): the aurora's climate share at the camera (CelestialUniforms.follow) and when it was last followed. */
     private float climate = Float.NaN;
+    /** 2026-12-13: the End biome tint followed (EndBiomeTint; null: none yet), and when it was last followed. */
+    private float[] endBiome;
+    private long endBiomeNanos;
     private long climateNanos;
     private final FlowClock flowClock = new FlowClock();
     /**
@@ -206,6 +209,9 @@ public final class VisualsRenderer {
             VisualsLog.info("Visuals renderer created: sun shadows " + (this.shadowsAllowed ? "when on" : "none here") + ", edge cover "
                     + (this.edgeCover != null ? "on" : "off") + ", " + ShadingSettings.from(VisualsConfig.get()).describe() + ", post-process "
                     + (this.post != null ? PostProcessSettings.from(VisualsConfig.get()).describe() : "unavailable"));
+            //2026-12-13: what compiling the programs cost this time, and the compiled SPIR-V kept for the next launch
+            VisualsLog.info("Visuals " + VkContext.spirvStats());
+            VkContext.saveSpirvCache();
         } catch (RuntimeException | LinkageError e) {
             VisualsLog.error("Visuals renderer creation failed, releasing partially created resources", e);
             this.shutdown();
@@ -330,7 +336,7 @@ public final class VisualsRenderer {
             boolean hasSky = DimensionSkies.skyLit(level);
             Plan plan = Plan.of(hasSky, settings);
             //2026-10-23: from inside water as when the water's fog covers everything (AtmosphereFrame.withCameraFluid): no switch once it clears
-            boolean fogCoversAll = FogParameters.fromRenderSystem().environmentalEnd() < vanillaRenderDistance()
+            boolean fogCoversAll = DimensionSkies.sceneFog(FogParameters.fromRenderSystem()).environmentalEnd() < vanillaRenderDistance()
                     || cameraFluid(Minecraft.getInstance().gameRenderer.getMainCamera().getFluidInCamera()) == AtmosphereFrame.CameraFluid.WATER;
             this.vanillaMvp.set(ReforgedProjection.vulkanDepth(projection).mul(modelView));
             if (level != null) {
@@ -581,7 +587,7 @@ public final class VisualsRenderer {
             if (FrameRecorder.ON) FrameRecorder.set(FrameRecorder.WIND_PHASE, (long) (FoliageWind.phase0() * 1e6));
             Matrix4fc lodProjection = this.lod != null && this.lod.projection() != null ? this.lod.projection() : projection;
             return AtmosphereFrame.of(VkFrames.serial(), projection, lodProjection, modelView, cameraY, level.getSeaLevel(),
-                    FogParameters.fromRenderSystem(), vanillaRenderDistance(), this.lod != null, timeOfDay,
+                    DimensionSkies.sceneFog(FogParameters.fromRenderSystem()), vanillaRenderDistance(), this.lod != null, timeOfDay,
                     rain, level.getThunderLevel(partialTick), level.effects().getSunriseColor(timeOfDay, partialTick))
                     .withSky(plan.sky() ? skyColour(level, partialTick) : null, Minecraft.getInstance().gameRenderer.getRenderDistance())
                     .withRipple(RippleMath.offsets(cameraX, cameraZ, this.rippleClock.phase()))
@@ -620,6 +626,7 @@ public final class VisualsRenderer {
         AtmosphereFrame frame = this.atmosphere;
         if (frame == null || frame.serial() != serial) return CelestialUniforms.off();
         try {
+            //Sky.OWN (a sky a mod draws through Fabric API's DimensionRenderingRegistry) is Fabric's only: never on NeoForge, as on Forge
             CelestialUniforms.Sky sky = level.effects().skyType() == DimensionSpecialEffects.SkyType.END ? CelestialUniforms.Sky.END
                     : DimensionSkies.skyLit(level) && level.effects().skyType() == DimensionSpecialEffects.SkyType.NORMAL
                     ? CelestialUniforms.Sky.SUN : CelestialUniforms.Sky.NONE;
@@ -630,7 +637,7 @@ public final class VisualsRenderer {
             this.climate = Float.isFinite(dt) ? CelestialUniforms.follow(this.climate, target, Math.min(dt, 1)) : target;
             boolean taa = settings.taa() && this.post.taaAvailable();
             return CelestialUniforms.compute(settings, sky, SunMath.sunDirection(frame.timeOfDay()).y, frame.rain(), frame.thunder(), this.climate,
-                    level.getMoonPhase(), this.flowSeconds, this.frameId, taa);
+                    level.getMoonPhase(), this.flowSeconds, this.frameId, taa).withVanillaMoonMask(MoonArt.mask());
         } catch (RuntimeException e) {
             return CelestialUniforms.off();
         }
@@ -663,6 +670,27 @@ public final class VisualsRenderer {
             }
         }
         return DimensionUniforms.pillar(columnTop, portal);
+    }
+
+    /**
+     * 2026-12-13: the End biome tint for this frame (EndBiomeTint), in the End with its own sky drawn (DimensionUniforms.endSkyDrawn); none
+     * elsewhere or in a level that fails.
+     */
+    private float[] endBiome(PostProcessSettings settings, ClientLevel level, Vec3 camera) {
+        try {
+            if (!settings.enabled() || !DimensionUniforms.endSkyDrawn(level)) {
+                this.endBiome = null;
+                return null;
+            }
+            long now = System.nanoTime();
+            float dt = this.endBiome == null ? Float.NaN : (now - this.endBiomeNanos) / 1e9f;
+            this.endBiomeNanos = now;
+            float[] target = EndBiomeTint.sample(EndBiomeTint.fogs(level.getBiomeManager()), camera);
+            this.endBiome = EndBiomeTint.follow(this.endBiome, target, Math.min(dt, 1));
+            return this.endBiome;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** 2026-11-13 (session 19): the End's galaxy and the Nether's heat haze for this frame (DimensionUniforms); none in a modded level that fails. */
@@ -976,7 +1004,7 @@ public final class VisualsRenderer {
             //The extensions' LOD inputs of this frame; Task 4: none when the atmosphere does not take the LOD depth this frame
             LodInputs lod = this.lodSerial == serial ? this.lod : null;
             AtmosphereUniforms.Values atmosphere = AtmosphereUniforms.compute(settings, this.atmosphere, serial, hasSkyLight, lod != null && lod.sizeMatches(),
-                    moonStrength(settings, level));
+                    moonStrength(settings, level), hasSkyLight && level != null && !level.dimensionType().hasSkyLight());
             if (!atmosphere.lodValid()) lod = null;
             //2026-10-30 (audit): after the LOD inputs not drawn this frame are dropped (the far clouds and the shafts used their reach)
             float farSections = farSections(lod);
@@ -991,6 +1019,8 @@ public final class VisualsRenderer {
             this.post.prepareSky(sky(settings, level, camera, serial));
             //2026-11-13 (session 19): the End's galaxy and the Nether's heat haze
             this.post.prepareDimension(dimension(settings, level, camera));
+            //2026-12-13: the End biome's colour for its sky (EndBiomeTint)
+            this.post.prepareEndBiome(endBiome(settings, level, camera));
             //Session 19: the nether portals near the camera (their light and glow)
             this.post.preparePortals(settings.portalGlow() > 0 ? this.portals.update(level, camera.x, camera.y, camera.z) : java.util.List.of(),
                     camera.x, camera.y, camera.z, settings.portalGlow());

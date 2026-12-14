@@ -131,6 +131,12 @@ public abstract class GameRendererMixin {
                             positionColor,
                             (shaderInstance) -> positionColorShader = shaderInstance));
 
+            //2026-12-12 (Mine Cells on Fabric: a draw whose getter's shader this list had left out): vanilla 1.21.1's position_color_lightmap,
+            // made as vanilla makes it (its getter gave null and such a draw was dropped)
+            pairs.add(
+                    Pair.of(new ShaderInstance(provider, "position_color_lightmap", DefaultVertexFormat.POSITION_COLOR_LIGHTMAP),
+                            (shaderInstance) -> positionColorLightmapShader = shaderInstance));
+
             pairs.add(
                     Pair.of(new ShaderInstance(provider, "position_color_tex_lightmap", DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP),
                             (shaderInstance) -> positionColorTexLightmapShader = shaderInstance));

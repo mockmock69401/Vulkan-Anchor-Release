@@ -191,7 +191,7 @@ public class GlTexture {
     }
 
     public static void texImage2D(int target, int level, int internalFormat, int width, int height, int border, int format, int type, long pixels) {
-        if (target == GL11.GL_PROXY_TEXTURE_2D) {
+        if (isProxyTarget(target)) {
             proxyImage2D(level, internalFormat, width, height, border);
             return;
         }
@@ -210,7 +210,7 @@ public class GlTexture {
     }
 
     public static void texImage2D(int target, int level, int internalFormat, int width, int height, int border, int format, int type, @Nullable ByteBuffer pixels) {
-        if (target == GL11.GL_PROXY_TEXTURE_2D) {
+        if (isProxyTarget(target)) {
             proxyImage2D(level, internalFormat, width, height, border);
             return;
         }
@@ -226,6 +226,21 @@ public class GlTexture {
         VTextureSelector.bindGlTexture(activeTexture, boundTexture.id, boundTexture.vulkanImage);
 
         texSubImage2D(target, level, 0, 0, width, height, format, type, pixels);
+    }
+
+    /**
+     * 2026-12-13 (Mindful Darkness's day/night button empty on Prominence II with Essential, Fabric): a proxy target only asks whether a
+     * texture of that size would fit, and GL then answers glGetTexLevelParameter on the proxy, without touching any texture.
+     * UniversalCraft's maximum texture size probe (GL_PROXY_TEXTURE_2D) is answered here; every proxy target is (1.21.1 answered
+     * GL_PROXY_TEXTURE_2D only, and an upload to another went to the bound texture).
+     */
+    public static boolean isProxyTarget(int target) {
+        return switch (target) {
+            case GL11.GL_PROXY_TEXTURE_1D, GL11.GL_PROXY_TEXTURE_2D, GL12.GL_PROXY_TEXTURE_3D, GL30.GL_PROXY_TEXTURE_1D_ARRAY,
+                    GL30.GL_PROXY_TEXTURE_2D_ARRAY, org.lwjgl.opengl.GL13.GL_PROXY_TEXTURE_CUBE_MAP,
+                    org.lwjgl.opengl.GL31.GL_PROXY_TEXTURE_RECTANGLE -> true;
+            default -> false;
+        };
     }
 
     private record ProxyImage(int width, int height, int internalFormat) {
@@ -465,7 +480,7 @@ public class GlTexture {
     }
 
     public static int getTexLevelParameter(int target, int level, int pName) {
-        if (target == GL11.GL_PROXY_TEXTURE_2D) {
+        if (isProxyTarget(target)) {
             ProxyImage image = proxyImages2D.get(level);
             if (image == null) return 0;
             return switch (pName) {

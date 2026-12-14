@@ -813,6 +813,11 @@ public final class VkPostProcess {
         dimension.write(this.copyUniforms);
     }
 
+    /** 2026-12-13: before prepare(), the End biome's colour for its sky (EndBiomeTint; null: none). */
+    public void prepareEndBiome(float[] tint) {
+        EndBiomeTint.write(this.copyUniforms, tint);
+    }
+
     /** The image at the galaxy map's binding: the End's galaxy map while the End's galaxy is drawn, else the anime band's while its stars use it, else the End's or the moon's face as a stand-in. */
     private VkImage2D galaxyMapBound() {
         if (this.dimension.galaxy() > 0 && this.galaxyMap != null) return this.galaxyMap;
@@ -1618,8 +1623,11 @@ public final class VkPostProcess {
                     this.nearest, this.linear);
             if (taaOn) {
                 try {
+                    //2026-12-12: the reflection mark (water) is in the lit scene's alpha when the reflections ran, else in the scene's
+                    // (which the final colour has just read)
+                    VkImage2D mark = this.reflectionOn && this.sceneLit.layout() == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL ? this.sceneLit : this.scene;
                     image = this.taa.compute(cmd, image, this.lastDepths.main(), this.lastDepths.lod(), this.lastDepths.beforeTranslucent(),
-                            this.lastDepths.afterTranslucent(), this.nearest, this.linear);
+                            this.lastDepths.afterTranslucent(), mark, this.nearest, this.linear);
                     this.taaDrawn = true;
                 } catch (RuntimeException e) {
                     this.taaFailed = true;

@@ -509,7 +509,10 @@ public class ShaderInstanceM implements ShaderMixed {
         this.setUniformSuppliers(ubo);
         if (raw) converter.bindEffectSamplerOrigins();
         Pipeline.Builder builder = new Pipeline.Builder(format, this.name);
-        builder.setUniforms(Collections.singletonList(ubo), converter.getSamplerList());
+        //2026-12-13 (validation, Essential's wardrobe on Fabric: its cosmetic outline's composite shader has samplers only): a shader
+        // without uniforms has no block (UniformParser), so no UBO either; an empty one was bound with a zero range
+        builder.setUniforms(ubo.getUniforms().isEmpty() ? Collections.emptyList() : Collections.singletonList(ubo),
+                converter.getSamplerList());
 
 
         try (var vertexBinary = SPIRVUtils.compileShader(this.name + ".vsh", converter.getVshConverted(), SPIRVUtils.ShaderKind.VERTEX_SHADER);

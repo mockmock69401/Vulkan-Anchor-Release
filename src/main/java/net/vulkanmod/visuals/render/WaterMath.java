@@ -51,6 +51,8 @@ public final class WaterMath {
     public static final float SUN_FLUX_RADIUS = 0.084f, SUN_BRIGHTNESS_MAX = 16.0f;
     public static final float MOON_TERMINATOR = 0.06f, MOON_EARTHSHINE = 0.02f;
     public static final float VANILLA_MOON_MASK = 0.056f;
+    /** 2026-12-13: the round mask's radius for vanilla's moon art (its corners reach 0.071; water.glsl VANILLA_MOON_RADIUS). */
+    public static final float VANILLA_MOON_RADIUS = 0.078f;
     /**
      * 2026-11-12 (session 15): the round moon's face (water.glsl's face section): MoonFace's albedo and slopes (in place of session 10's
      * procedural maria and craters), the slopes times MOON_RELIEF, the albedo times MOON_ALBEDO_GAIN.
@@ -163,6 +165,13 @@ public final class WaterMath {
         return celestial != null && celestial[0] > CELESTIAL_ROUND * 0.5f;
     }
 
+    /** 2026-12-12: a mod draws the dimension's sky itself (water.glsl celestialOwnSky; CelestialUniforms.Sky.OWN). */
+    public static final float CELESTIAL_OWN_SKY = -1.0f;
+
+    public static boolean celestialOwnSky(float[] celestial) {
+        return celestial != null && celestial[0] < CELESTIAL_OWN_SKY * 0.5f;
+    }
+
     /** The round sun's and moon's size (celestial z, w; 1 = 100%, an unwritten 0 is 1). */
     public static float sunScale(float[] celestial) {
         return celestial != null && celestial.length > 2 && celestial[2] > 0 ? celestial[2] : 1;
@@ -205,7 +214,8 @@ public final class WaterMath {
         float r = MOON_ROUND_RADIUS * moonScale(celestial);
         float cover = roundCover(uv, r);
         if (!(cover > 0)) return 0;
-        float ex = uv[0] / r, ey = uv[1] / r;
+        //2026-12-13: the face's frame turned onto the sky (water.glsl moonFaceFrame): lunar east-west along the path
+        float ex = -uv[1] / r, ey = uv[0] / r;
         float l = (float) Math.hypot(ex, ey);
         float readX = ex / Math.max(l, 1), readY = ey / Math.max(l, 1);
         if (l > MOON_LIMB) {
@@ -246,8 +256,13 @@ public final class WaterMath {
     }
 
     public static float vanillaMoonKept(Atmosphere a, float[] dir, float[] celestial) {
+        return vanillaMoonKept(a, dir, celestial, VANILLA_MOON_RADIUS);
+    }
+
+    /** 2026-12-12: mask the measured moon art (MoonArt; water.glsl vanillaMoonMask). */
+    public static float vanillaMoonKept(Atmosphere a, float[] dir, float[] celestial, float mask) {
         if (!celestialRound(celestial)) return 1;
-        return 1 - discCover(dir, moonCentre(a), VANILLA_MOON_MASK);
+        return 1 - moonArtCover(dir, moonCentre(a), mask);
     }
 
     /** 2026-12-14: vanilla's sun quad's half size with its glow (water.glsl VANILLA_SUN_MASK; the quad is 30 at a distance of 100). */
@@ -258,9 +273,20 @@ public final class WaterMath {
         return 1 - discCover(dir, a.sun(), VANILLA_SUN_MASK);
     }
 
+    public static float vanillaMoonMask(float measured) {
+        return measured > 0 ? measured : VANILLA_MOON_RADIUS;
+    }
+
+    /** 2026-12-13: the share of dir inside the disc of radius r facing centre (water.glsl moonArtCover: vanilla's moon art's round mask). */
+    public static float moonArtCover(float[] dir, float[] centre, float r) {
+        float[] uv = discPlane(dir, centre);
+        if (uv == null) return 0;
+        return 1 - smoothstep(r - DISC_EDGE, r + DISC_EDGE, (float) Math.hypot(uv[0], uv[1]));
+    }
+
     /** Session 12: the star colour's tint on vanillaStars' residue along dir: tint outside vanilla's square moon, 1 inside it. */
     public static float[] vanillaStarTint(Atmosphere a, float[] dir, float[] tint) {
-        float m = discCover(dir, moonCentre(a), VANILLA_MOON_MASK);
+        float m = moonArtCover(dir, moonCentre(a), vanillaMoonMask(tint.length > 3 ? tint[3] : 0));
         return new float[]{tint[0] + (1 - tint[0]) * m, tint[1] + (1 - tint[1]) * m, tint[2] + (1 - tint[2]) * m};
     }
 

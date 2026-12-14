@@ -190,10 +190,64 @@ public final class EndSkyMath {
         return new float[]{a[0] * s, a[1] * s, a[2] * s};
     }
 
+    //2026-12-13: the End biome's colour (endsky.glsl endBiomeHue; EndBiomeTint)
+    public static final float END_BIOME_SPACE_HAZE = 0.85f;
+    public static final float END_BIOME_SPACE_GLOW = 0.8f;
+    public static final float END_BIOME_SPACE_ZENITH = 0.3f;
+    public static final float END_BIOME_SPACE_SATURATION = 0.85f;
+    public static final float END_BIOME_ANIME_HORIZON = 0.75f;
+    public static final float END_BIOME_ANIME_LAVENDER = 0.45f;
+    public static final float END_BIOME_ANIME_ZENITH = 0.2f;
+    public static final float END_BIOME_ANIME_SATURATION = 0.6f;
+    public static final float END_BIOME_SPACE_GROUND = 0.6f;
+    public static final float END_BIOME_ANIME_GROUND = 0.6f;
+    public static final float END_BIOME_HORROR_GROUND = 0.35f;
+    public static final float END_BIOME_HORROR_SATURATION = 0.4f;
+    public static final float END_BIOME_DARK = 0.12f;
+    public static final float END_BIOME_DARK_SKY = 0.35f;
+    /** No End biome colour (vanilla's End biomes). */
+    public static final float[] NO_BIOME = {0, 0, 0, 0};
+
+    private static float lum(float[] c) {
+        return 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2];
+    }
+
+    /** endBiomeLight: how bright the biome's fog is (0 dark .. 1). */
+    public static float endBiomeLight(float[] biome) {
+        float[] c = {Math.max(0, Math.min(1, biome[0])), Math.max(0, Math.min(1, biome[1])), Math.max(0, Math.min(1, biome[2]))};
+        return smoothstep(0, END_BIOME_DARK, lum(c));
+    }
+
+    /** endBiomeHue: c with the biome's hue taken by share at saturation (biome {r, g, b display 0..1, share}). */
+    public static float[] endBiomeHue(float[] c, float[] biome, float share, float saturation) {
+        float dark = endBiomeLight(biome);
+        float[] t = new float[3];
+        for (int i = 0; i < 3; i++) t[i] = (float) PostMath.displayToLinear(Math.max(0, Math.min(1, biome[i])));
+        float tl = lum(t), l = lum(c);
+        if (tl < 1e-5f || l < 1e-7f) return c.clone();
+        float[] target = new float[3];
+        for (int i = 0; i < 3; i++) target[i] = l * (1 + (t[i] / tl - 1) * saturation);
+        return mix(c, target, Math.max(0, Math.min(1, share * biome[3] * dark)));
+    }
+
+    /** endBiomeDim: how much a dark fog dims the lower sky (1: not at all). */
+    public static float endBiomeDim(float[] biome) {
+        return 1 + (END_BIOME_DARK_SKY - 1) * Math.max(0, Math.min(1, biome[3])) * (1 - endBiomeLight(biome));
+    }
+
     /** endSpaceSky: the Space sky along dir. */
     public static float[] endSpaceSky(float[] dir) {
-        float[] zenith = srgb(END_SPACE_ZENITH_R, END_SPACE_ZENITH_G, END_SPACE_ZENITH_B);
-        float[] haze = srgb(END_SPACE_HAZE_R, END_SPACE_HAZE_G, END_SPACE_HAZE_B);
+        return endSpaceSky(dir, NO_BIOME);
+    }
+
+    /** endSpaceSky: the Space sky along dir in the End biome's colour. */
+    public static float[] endSpaceSky(float[] dir, float[] biome) {
+        float[] zenith = endBiomeHue(srgb(END_SPACE_ZENITH_R, END_SPACE_ZENITH_G, END_SPACE_ZENITH_B), biome, END_BIOME_SPACE_ZENITH,
+                END_BIOME_SPACE_SATURATION);
+        float dim = endBiomeDim(biome);
+        float glow = 1 + END_BIOME_SPACE_GLOW * Math.max(0, Math.min(1, biome[3])) * endBiomeLight(biome);
+        float[] haze = scale(endBiomeHue(srgb(END_SPACE_HAZE_R, END_SPACE_HAZE_G, END_SPACE_HAZE_B), biome, END_BIOME_SPACE_HAZE,
+                END_BIOME_SPACE_SATURATION), glow * dim);
         float[] deep = srgb(END_SPACE_DEEP_R, END_SPACE_DEEP_G, END_SPACE_DEEP_B);
         if (dir[1] >= 0) return mix(zenith, haze, (float) Math.exp(-dir[1] / END_SPACE_HAZE_HEIGHT));
         return mix(haze, deep, smoothstep(0, END_SPACE_DEEP_REACH, -dir[1]));
@@ -201,16 +255,26 @@ public final class EndSkyMath {
 
     /** endAnimeSky: the Anime gradient along dir (no star or planet). */
     public static float[] endAnimeSky(float[] dir) {
+        return endAnimeSky(dir, NO_BIOME);
+    }
+
+    /** endAnimeSky: the Anime gradient along dir in the End biome's pastel. */
+    public static float[] endAnimeSky(float[] dir, float[] biome) {
         float e = (float) Math.asin(Math.max(-1, Math.min(1, dir[1])));
         float ax = dir[0], az = dir[2];
         double sl = Math.hypot(END_STAR_X, END_STAR_Z), al = Math.hypot(ax, az);
         float side = al > 1e-4 ? (float) ((ax * END_STAR_X + az * END_STAR_Z) / (al * sl)) : 0;
         float glow = 1 + END_ANIME_SIDE * side;
-        float[] horizon = scale(srgb(END_ANIME_HORIZON_R, END_ANIME_HORIZON_G, END_ANIME_HORIZON_B), glow);
-        float[] pink = scale(srgb(END_ANIME_PINK_R, END_ANIME_PINK_G, END_ANIME_PINK_B), glow);
-        float[] lavender = srgb(END_ANIME_LAVENDER_R, END_ANIME_LAVENDER_G, END_ANIME_LAVENDER_B);
-        float[] mid = srgb(END_ANIME_MID_R, END_ANIME_MID_G, END_ANIME_MID_B);
-        float[] zenith = srgb(END_ANIME_ZENITH_R, END_ANIME_ZENITH_G, END_ANIME_ZENITH_B);
+        float dim = endBiomeDim(biome);
+        float[] horizon = scale(endBiomeHue(srgb(END_ANIME_HORIZON_R, END_ANIME_HORIZON_G, END_ANIME_HORIZON_B), biome, END_BIOME_ANIME_HORIZON,
+                END_BIOME_ANIME_SATURATION), glow * dim);
+        float[] pink = scale(endBiomeHue(srgb(END_ANIME_PINK_R, END_ANIME_PINK_G, END_ANIME_PINK_B), biome, END_BIOME_ANIME_HORIZON,
+                END_BIOME_ANIME_SATURATION), glow * dim);
+        float[] lavender = scale(endBiomeHue(srgb(END_ANIME_LAVENDER_R, END_ANIME_LAVENDER_G, END_ANIME_LAVENDER_B), biome,
+                END_BIOME_ANIME_LAVENDER, END_BIOME_ANIME_SATURATION), dim + (1 - dim) * 0.5f);
+        float[] mid = endBiomeHue(srgb(END_ANIME_MID_R, END_ANIME_MID_G, END_ANIME_MID_B), biome, END_BIOME_ANIME_ZENITH, END_BIOME_ANIME_SATURATION);
+        float[] zenith = endBiomeHue(srgb(END_ANIME_ZENITH_R, END_ANIME_ZENITH_G, END_ANIME_ZENITH_B), biome, END_BIOME_ANIME_ZENITH,
+                END_BIOME_ANIME_SATURATION);
         if (e < 0) return mix(horizon, srgb(END_ANIME_DEEP_R, END_ANIME_DEEP_G, END_ANIME_DEEP_B), smoothstep(0, END_ANIME_DEEP_REACH, -dir[1]));
         if (e < END_ANIME_PINK_AT) return mix(horizon, pink, smoothstep(0, END_ANIME_PINK_AT, e));
         if (e < END_ANIME_LAVENDER_AT) return mix(pink, lavender, smoothstep(END_ANIME_PINK_AT, END_ANIME_LAVENDER_AT, e));

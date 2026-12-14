@@ -44,6 +44,39 @@ public class GlslConverter {
         if (this.samplerOrigins != null) this.samplerOrigins.bind(getUBO(), getSamplerList());
     }
 
+    /**
+     * 2026-12-12 (Blur, in Prominence II on Fabric: its fade_in_blur.fsh names a variable "sample", and the menus lost their blur and
+     * shade): words that GLSL 150 leaves free but the converted shader's version 450 reserves. Used as names in a mod's shader they are
+     * renamed (RESERVED_PREFIX) in every stage alike; a uniform keeps its name (the game sets it by that name), so a word that names a
+     * uniform is left as it is. 1.21.1: only for a shader declared below version 400, where none of them can be a qualifier yet (the
+     * parser takes "sample" and "precise" as qualifiers of newer shaders).
+     */
+    static final List<String> RESERVED_SINCE_150 = List.of("sample", "patch", "subroutine", "precise", "buffer", "shared", "coherent",
+            "volatile", "restrict", "readonly", "writeonly", "atomic_uint");
+    static final String RESERVED_PREFIX = "va_";
+    private static final Pattern VERSION = Pattern.compile("(?m)^\\s*#\\s*version\\s+(\\d+)");
+
+    /** The stages (null ones stay null) with RESERVED_SINCE_150's words renamed where they are names (not uniforms'). */
+    static String[] renameReserved(String... stages) {
+        for (String stage : stages) {
+            if (stage == null) continue;
+            java.util.regex.Matcher version = VERSION.matcher(stage);
+            if (version.find() && Integer.parseInt(version.group(1)) >= 400) return stages.clone();
+        }
+        String[] out = stages.clone();
+        for (String word : RESERVED_SINCE_150) {
+            String both = String.join("\n", Arrays.stream(out).filter(Objects::nonNull).toList());
+            Pattern use = Pattern.compile("\\b" + word + "\\b");
+            if (!use.matcher(both).find()) continue;
+            if (Pattern.compile("(?m)^\\s*uniform\\b[^;]*\\b" + word + "\\b").matcher(both).find()) continue;
+            String to = java.util.regex.Matcher.quoteReplacement(RESERVED_PREFIX + word);
+            for (int i = 0; i < out.length; i++) {
+                if (out[i] != null) out[i] = use.matcher(out[i]).replaceAll(to);
+            }
+        }
+        return out;
+    }
+
     public void process(String vertShader, String fragShader) {
         process(vertShader, null, fragShader);
     }
@@ -53,6 +86,10 @@ public class GlslConverter {
         if (geomShader != null && this.effectSamplerOrigins)
             throw new IllegalArgumentException("Unsupported geometry stage in a post-processing program");
         this.samplerOrigins = null;
+        String[] renamed = renameReserved(vertShader, geomShader, fragShader);
+        vertShader = renamed[0];
+        geomShader = renamed[1];
+        fragShader = renamed[2];
         this.uniformParser = new UniformParser(this);
         this.inOutParser = new InputOutputParser(this);
         this.inOutParser.setFormat(this.format);
