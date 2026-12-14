@@ -297,8 +297,8 @@ public class VOptionScreen extends Screen {
         this.updateState();
     }
 
-    /** The project's GitHub page (the GitHub button under the page buttons). */
-    public static final String GITHUB_URL = "https://github.com/mockmock69401/Vulkan-Anchor";
+    /** The project's public GitHub page, the release repository (the GitHub button under the page buttons). */
+    public static final String GITHUB_URL = "https://github.com/mockmock69401/Vulkan-Anchor-Release";
 
     private void addBottomButtons() {
         int padding = 10;
