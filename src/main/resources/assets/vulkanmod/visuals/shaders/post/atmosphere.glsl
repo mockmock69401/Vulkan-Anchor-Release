@@ -543,7 +543,7 @@ vec4 cloudColour(CloudLight c, vec4 m) {
 // sky straight up (CloudLight.ambient), and its sunlit part outshines the sky. At night the moonlit part is dim, the sky toward the horizon
 // is several times brighter than straight up (more air in-scatters the moon), and the moon's glow and the Anime stars' Milky Way band
 // brighten the sky further, so the shaded sides and bases came out darker than the sky behind them (most of all the realistic clouds,
-// under a third of it). Through the night (night from NIGHT_CLOUD_LOW to NIGHT_CLOUD_HIGH: none while the sunset still glows) the sky
+// under a third of it). Through the night (night() from NIGHT_CLOUD_LOW to NIGHT_CLOUD_HIGH: none while the sunset still glows) the sky
 // light is the smooth sky in the view's direction (skyColour + sunGlow + the band's glow, never the stars' points), NIGHT_CLOUD_LIGHT
 // times it at NIGHT_CLOUD_SATURATION of its saturation, the shaded base keeping NIGHT_CLOUD_BASE of it (the march's sky-lit weight over
 // its coverage); the moonlit part stays on top (brighter rims)

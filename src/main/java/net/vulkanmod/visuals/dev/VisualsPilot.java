@@ -433,6 +433,17 @@ public final class VisualsPilot {
                     return 1;
                 }
                 //2026-12-14: press the open screen's first button of ours (VButtonWidget) whose text contains the argument
+                //2026-12-14: load (define and initialise) a class by name, as the game does the first time it is used, and log the result
+                // (Accessories' MPOATVConstructingVertexConsumer, which failed to define without Sodium)
+                case "loadclass" -> {
+                    try {
+                        Class<?> c = Class.forName(arg.strip(), true, mc.getClass().getClassLoader());
+                        VisualsLog.info("Visuals pilot: loadclass " + arg.strip() + " ok, interfaces " + java.util.Arrays.toString(c.getInterfaces()));
+                    } catch (Throwable t) {
+                        VisualsLog.warn("Visuals pilot: loadclass " + arg.strip() + " failed: " + t);
+                    }
+                    return 0;
+                }
                 case "press" -> {
                     boolean pressed = false;
                     if (mc.screen != null) {

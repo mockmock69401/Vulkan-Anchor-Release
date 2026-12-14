@@ -11,7 +11,7 @@ import java.nio.FloatBuffer;
  * triangles of the entities this frame draws, kept on the render thread for the entity shadow map (VkEntityShadows). The level
  * render opens the capture for its entity section (LevelRendererEntityShadowMixin); while it is open VulkanMod's immediate draws
  * (Drawer.draw) in the entity vertex format (position first: three floats) give their positions here, turned into camera-relative
- * world space by the inverse of the camera's rotation (frame) times the model-view they were drawn with, quads split into two
+ * world space by the inverse of the camera's rotation (frame()) times the model-view they were drawn with, quads split into two
  * triangles. Only entities the camera's view drew cast (vanilla culls the rest), within RADIUS of the camera.
  */
 public final class EntityShadowCapture {

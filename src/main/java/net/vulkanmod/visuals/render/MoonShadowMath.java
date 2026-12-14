@@ -61,7 +61,7 @@ public final class MoonShadowMath {
      * setting at its default, at most 1) x the moon's own day factor. The lift followed the sun's day factor alone, so at night, when
      * the shadow maps are the moon's, nothing was lifted and the direct light's sky gate shut the moonlight wherever vanilla's sky
      * light was under about 13 (a canopy, an overhang), however open the shadow map said the light was. 0 at the horizon from both
-     * sides, as weight.
+     * sides, as weight().
      */
     public static float liftWeight(float timeOfDay, float rain, float moonStrength) {
         float sunHeight = SunMath.sunDirection(timeOfDay).y;

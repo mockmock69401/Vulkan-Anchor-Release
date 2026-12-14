@@ -13,6 +13,8 @@ public final class VulkanfixMixinPlugin implements IMixinConfigPlugin {
     @Override
     public void onLoad(String mixinPackage) {
         this.mixinPackage = mixinPackage + ".";
+        //2026-12-14: other mods' mixins that need a mod this renderer turns off (Accessories' Sodium mixin)
+        ForeignMixins.apply();
     }
 
     @Override
