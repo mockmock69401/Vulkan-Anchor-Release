@@ -29,6 +29,13 @@ public final class UnderwaterUniforms {
     public static final float DAY_LIGHT = 3.0f, NIGHT_LIGHT = 0.4f, TINT = 0.5f, RAIN_DIM = 0.45f, THUNDER_DIM = 0.35f;
     /** How far up the open surface is looked for (blocks). */
     public static final int SURFACE_SCAN = 64;
+    /**
+     * 2026-12-14:
+     * under a capped column the daylight was scaled by the camera's sky light alone, which falls a level a block from the opening, so a
+     * cave a dozen blocks in was near black (3 to 6 against 118 in open water on the copy; vanilla's water fog keeps its brightness
+     * there). The share of the daylight left where the sky light is 0: the cave still darkens inward, but its water stays visible.
+     */
+    public static final float CAVE_LIGHT_FLOOR = 0.25f;
 
     public record Values(float surfaceUp, float visibility, float ripples, float density, float[] offsets, float[] light, boolean beforeValid,
                          float[] air) {
@@ -71,12 +78,18 @@ public final class UnderwaterUniforms {
         if (hasSky && AtmosphereUniforms.drawsNothing(s)) air = AtmosphereUniforms.none(air);
         float up = surfaceUp > 0 && Float.isFinite(surfaceUp) ? surfaceUp : 0;
         float[] light = light(s, frame, hasSky);
-        float access = up > 0 ? 1 : Math.max(0, Math.min(1, Float.isFinite(skyAccess) ? skyAccess : 0));
+        float access = up > 0 ? 1 : caveAccess(skyAccess);
         //2026-11-10 (session 8): the picked underwater colour (ShaderColours.UNDERWATER) tints the light the water's own colour is lit by
         // (underwater.glsl uses slot 38 for nothing else), exactly 1 at its default
         float[] tint = s.colours().tint(ShaderColours.Colour.UNDERWATER);
         for (int i = 0; i < 3; i++) light[i] = light[i] * access * tint[i];
         return new Values(up, s.underwaterVisibility(), Math.max(0, s.waterRipples()), s.waterRippleDensity(), offsets, light, beforeValid, air);
+    }
+
+    /** The share of the daylight lighting the water under a capped column with this sky light (0..1): CAVE_LIGHT_FLOOR at 0, 1 at 1. */
+    static float caveAccess(float skyAccess) {
+        float sky = Math.max(0, Math.min(1, Float.isFinite(skyAccess) ? skyAccess : 0));
+        return CAVE_LIGHT_FLOOR + (1 - CAVE_LIGHT_FLOOR) * sky;
     }
 
     /** The daylight entering the water at the surface (scene units), without the depth (see DAY_LIGHT). */
