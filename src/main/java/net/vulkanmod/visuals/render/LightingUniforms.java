@@ -20,7 +20,8 @@ public final class LightingUniforms {
     // scene_copy.comp, 2026-10-28: torch light's colour (ColourMath.BLOCK_LIGHT) and the block light colour setting; the moonlight's colour
     // (ColourMath.MOON_LIGHT) and its strength on the sky-lit light (light colour setting x the night)
     public static final int COPY_BLOCK_LIGHT = 31, COPY_MOON_LIGHT = 32;
-    // scene_copy.comp, 2026-10-28: the block glow (light sources' bright texels) and the ore glow settings
+    // scene_copy.comp, 2026-10-28: the block glow (light sources' bright texels, .x) and the block reflections (.z) settings; .y was the
+    // ore glow until 2026-12-14 and is written 0 (the slot keeps its layout)
     public static final int COPY_GLOW = 33;
     /** scene_copy.comp, 2026-11-24: the cave light colour's tint and the light reach (palettelight.glsl). */
     public static final int COPY_CAVE = 83;
@@ -33,7 +34,7 @@ public final class LightingUniforms {
     public record Values(boolean on, Matrix4f invVanillaProjection, Matrix4f invLodProjection, Matrix4f projection, float[] sunView,
                          boolean lodValid, float aoStrength, float sunWeight, float[] upView, boolean vanillaCopies, float waterStrength,
                          float waterAmbient, float cameraYFrac, float[] lightSun, float sunHeightTerm, float sunUp, float blockDay, float[] eastView,
-                         float blockLightColour, float moonLight, float blockGlow, float oreGlow, float blockReflections, float[] blockLightTint,
+                         float blockLightColour, float moonLight, float blockGlow, float blockReflections, float[] blockLightTint,
                          float[] moonLightTint, float[] sunLightTint, float[] shadeTint, float lightReach, float[] caveTint) {
         private static final float[] NO_TINT = {1, 1, 1};
 
@@ -41,9 +42,9 @@ public final class LightingUniforms {
         public Values(boolean on, Matrix4f invVanillaProjection, Matrix4f invLodProjection, Matrix4f projection, float[] sunView,
                       boolean lodValid, float aoStrength, float sunWeight, float[] upView, boolean vanillaCopies, float waterStrength,
                       float waterAmbient, float cameraYFrac, float[] lightSun, float sunHeightTerm, float sunUp, float blockDay, float[] eastView,
-                      float blockLightColour, float moonLight, float blockGlow, float oreGlow, float blockReflections) {
+                      float blockLightColour, float moonLight, float blockGlow, float blockReflections) {
             this(on, invVanillaProjection, invLodProjection, projection, sunView, lodValid, aoStrength, sunWeight, upView, vanillaCopies, waterStrength,
-                    waterAmbient, cameraYFrac, lightSun, sunHeightTerm, sunUp, blockDay, eastView, blockLightColour, moonLight, blockGlow, oreGlow,
+                    waterAmbient, cameraYFrac, lightSun, sunHeightTerm, sunUp, blockDay, eastView, blockLightColour, moonLight, blockGlow,
                     blockReflections, NO_TINT, NO_TINT, NO_TINT, NO_TINT, 1, NO_TINT);
         }
 
@@ -54,7 +55,7 @@ public final class LightingUniforms {
         public Values tinted(ShaderColours colours) {
             return new Values(this.on, this.invVanillaProjection, this.invLodProjection, this.projection, this.sunView, this.lodValid, this.aoStrength,
                     this.sunWeight, this.upView, this.vanillaCopies, this.waterStrength, this.waterAmbient, this.cameraYFrac, this.lightSun,
-                    this.sunHeightTerm, this.sunUp, this.blockDay, this.eastView, this.blockLightColour, this.moonLight, this.blockGlow, this.oreGlow,
+                    this.sunHeightTerm, this.sunUp, this.blockDay, this.eastView, this.blockLightColour, this.moonLight, this.blockGlow,
                     this.blockReflections, colours.tint(ShaderColours.Colour.BLOCK_LIGHT), colours.tint(ShaderColours.Colour.MOON),
                     colours.tint(ShaderColours.Colour.SUNLIGHT), colours.tint(ShaderColours.Colour.SHADE_LIGHT), this.lightReach,
                     colours.tint(ShaderColours.Colour.CAVE));
@@ -64,7 +65,7 @@ public final class LightingUniforms {
         public Values withLightReach(float reach) {
             return new Values(this.on, this.invVanillaProjection, this.invLodProjection, this.projection, this.sunView, this.lodValid, this.aoStrength,
                     this.sunWeight, this.upView, this.vanillaCopies, this.waterStrength, this.waterAmbient, this.cameraYFrac, this.lightSun,
-                    this.sunHeightTerm, this.sunUp, this.blockDay, this.eastView, this.blockLightColour, this.moonLight, this.blockGlow, this.oreGlow,
+                    this.sunHeightTerm, this.sunUp, this.blockDay, this.eastView, this.blockLightColour, this.moonLight, this.blockGlow,
                     this.blockReflections, this.blockLightTint, this.moonLightTint, this.sunLightTint, this.shadeTint, reach, this.caveTint);
         }
 
@@ -93,7 +94,7 @@ public final class LightingUniforms {
             float[] b = this.blockLightTint, m = this.moonLightTint;
             w.putVec4(COPY_BLOCK_LIGHT, ColourMath.BLOCK_LIGHT[0] * b[0], ColourMath.BLOCK_LIGHT[1] * b[1], ColourMath.BLOCK_LIGHT[2] * b[2], this.blockLightColour);
             w.putVec4(COPY_MOON_LIGHT, ColourMath.MOON_LIGHT[0] * m[0], ColourMath.MOON_LIGHT[1] * m[1], ColourMath.MOON_LIGHT[2] * m[2], this.moonLight);
-            w.putVec4(COPY_GLOW, this.blockGlow, this.oreGlow, this.blockReflections, 0);
+            w.putVec4(COPY_GLOW, this.blockGlow, 0, this.blockReflections, 0);
             if (w.has(COPY_CAVE)) w.putVec4(COPY_CAVE, this.caveTint[0], this.caveTint[1], this.caveTint[2], this.lightReach);
         }
     }
@@ -111,16 +112,16 @@ public final class LightingUniforms {
 
     /** No lighting: the copy multiplies by 1, colours no water and the pass is skipped. */
     public static Values off() {
-        return off(1, 0, 0, 0, 0, 0);
+        return off(1, 0, 0, 0, 0);
     }
 
     /**
      * No lighting pass, with the frame's sun-up factor and its product with the camera's sky exposure for the copy's exposures, and the
      * block light colour and glow settings (torch light and glow need no pass).
      */
-    static Values off(float sunUp, float sunUpExposed, float blockLightColour, float blockGlow, float oreGlow, float blockReflections) {
+    static Values off(float sunUp, float sunUpExposed, float blockLightColour, float blockGlow, float blockReflections) {
         return new Values(false, new Matrix4f(), new Matrix4f(), new Matrix4f(), new float[]{0, 1, 0}, false, 0, 0, new float[]{0, 1, 0}, false, 0, 1, 0, new float[]{1, 1, 1, 0, 0, 1, 1, 1}, 0, sunUp,
-                sunUpExposed, new float[]{1, 0, 0}, blockLightColour, 0, blockGlow, oreGlow, blockReflections);
+                sunUpExposed, new float[]{1, 0, 0}, blockLightColour, 0, blockGlow, blockReflections);
     }
 
     /**
@@ -150,10 +151,10 @@ public final class LightingUniforms {
      */
     public static Values compute(PostProcessSettings s, LightingChoice choice, AtmosphereFrame frame, long serial, boolean lodValid, float skyExposure,
                                  boolean vanillaCopies, boolean hasSky, float moonStrength) {
-        if (frame == null || frame.serial() != serial) return off(1, 0, s.blockLightColour(), s.blockGlow(), s.oreGlow(), s.blockReflections());
+        if (frame == null || frame.serial() != serial) return off(1, 0, s.blockLightColour(), s.blockGlow(), s.blockReflections());
         if (choice.serial() != serial || !choice.any()) {
             float up = hasSky ? SunMath.dayFactor(SunMath.sunDirection(frame.timeOfDay()).y, 0) : 0;
-            return off(up, up * Math.max(0, Math.min(1, skyExposure)), s.blockLightColour(), s.blockGlow(), s.oreGlow(), s.blockReflections());
+            return off(up, up * Math.max(0, Math.min(1, skyExposure)), s.blockLightColour(), s.blockGlow(), s.blockReflections());
         }
         Matrix4f modelView = new Matrix4f(frame.invModelView()).invert();
         if (choice.star()) {
@@ -164,7 +165,7 @@ public final class LightingUniforms {
             return new Values(true, frame.invVanillaProjection(), frame.invLodProjection(), new Matrix4f(frame.invVanillaProjection()).invert(),
                     new float[]{star.x, star.y, star.z}, lodValid, 0, STAR_ONLY, new float[]{up.x, up.y, up.z}, vanillaCopies, 0, 1,
                     (float) (frame.cameraY() - Math.floor(frame.cameraY())), new float[]{1, 1, 1, 0, 0, 1, 1, 1}, 0, 0, 0,
-                    new float[]{east.x, east.y, east.z}, s.blockLightColour(), 0, s.blockGlow(), s.oreGlow(), s.blockReflections());
+                    new float[]{east.x, east.y, east.z}, s.blockLightColour(), 0, s.blockGlow(), s.blockReflections());
         }
         Vector3f sun = SunMath.sunDirection(frame.timeOfDay());
         Vector3f view = modelView.transformDirection(MoonShadowMath.lightDirection(frame.timeOfDay())).normalize();
@@ -179,7 +180,7 @@ public final class LightingUniforms {
                 vanillaCopies, choice.water() ? s.waterDepth() : 0, WaterMath.ambient(day), (float) (frame.cameraY() - Math.floor(frame.cameraY())),
                 lightSun(ColourMath.sunLight(sun.y, s.sunWarmth()), ColourMath.skyShade(s.sunWarmth(), sun.y), choice.sun() ? s.lightColour() : 0, choice.sun() ? sunDay : 0), LightingMath.lightTerm(sun.y),
                 SunMath.dayFactor(sun.y, 0), SunMath.dayFactor(sun.y, 0) * Math.max(0, Math.min(1, skyExposure)), new float[]{east.x, east.y, east.z},
-                s.blockLightColour(), choice.sun() && hasSky ? moonStrength(s.lightColour(), sun.y) : 0, s.blockGlow(), s.oreGlow(), s.blockReflections());
+                s.blockLightColour(), choice.sun() && hasSky ? moonStrength(s.lightColour(), sun.y) : 0, s.blockGlow(), s.blockReflections());
     }
 
     /**

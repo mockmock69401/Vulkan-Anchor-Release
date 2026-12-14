@@ -43,12 +43,10 @@ public final class FoliageMarker {
      * cel look (netherlook.glsl). Free at both stages (terrain.vsh reads 144-239 and 247-254).
      */
     public static final float FIRE_ALPHA = 243.25f / 255f;
-    /**
-     * 2026-10-28: 252 for every quad of an ore block, lit as any block; the composite
-     * adds the glow of its specks (the texels that stand out from the host stone). After the emissive mark, before the plant mark.
-     * 2026-10-29: nether quartz ore only (BlockRenderer.renderBatched).
+    /*
+     * 252 is free since 2026-12-14: it was the ore mark (2026-10-28, nether quartz ore only from 2026-10-29), whose specks the
+     * composite made glow; it was taken out. Quartz ore is marked as any block.
      */
-    public static final float ORE_ALPHA = 252.25f / 255f;
     /**
      * 2026-10-28: 251 for a fluid that emits light (lava; LiquidRenderer), a light source like EMISSIVE_ALPHA whose glow is
      * FLUID_GLOW_SCALE times as strong (a lava lake is one broad bright surface; next to Complementary Reimagined it stayed orange).
@@ -73,7 +71,7 @@ public final class FoliageMarker {
     /**
      * 2026-10-29: 246 for a metal block's
      * shaded quads, 245 for a polished one's (smoothKind), which the composite gives the sun's highlight and the reflection pass its
-     * reflection (blockreflect.glsl). After the emissive and ore marks; a quad without directional shade keeps the plant mark.
+     * reflection (blockreflect.glsl). After the emissive mark; a quad without directional shade keeps the plant mark.
      */
     public static final float METAL_ALPHA = 246.25f / 255f, POLISHED_ALPHA = 245.25f / 255f;
     /** smoothKind's answers: a block that is neither, polished stone and the like, metal. */
@@ -115,8 +113,6 @@ public final class FoliageMarker {
     /** Whether the block the chunk build thread is drawing emits light (set as BlockRenderer.renderBatched starts). */
     private static final ThreadLocal<boolean[]> EMISSIVE = ThreadLocal.withInitial(() -> new boolean[1]);
     private static final ThreadLocal<boolean[]> FIRE = ThreadLocal.withInitial(() -> new boolean[1]);
-    /** Whether the block the chunk build thread is drawing is an ore. */
-    private static final ThreadLocal<boolean[]> ORE = ThreadLocal.withInitial(() -> new boolean[1]);
     /** The smooth kind of the block the chunk build thread is drawing. */
     private static final ThreadLocal<int[]> SMOOTH = ThreadLocal.withInitial(() -> new int[1]);
     /** The wind kind of the block the chunk build thread is drawing, and for a hanging one how many hanging blocks are above it. */
@@ -145,10 +141,6 @@ public final class FoliageMarker {
         EMISSIVE.get()[0] = emissive;
     }
 
-    public static void setOre(boolean ore) {
-        ORE.get()[0] = ore;
-    }
-
     public static void setSmooth(int kind) {
         SMOOTH.get()[0] = kind;
     }
@@ -175,22 +167,17 @@ public final class FoliageMarker {
         return emissive ? (FIRE.get()[0] ? FIRE_ALPHA : EMISSIVE_ALPHA) : alpha(quad, alpha);
     }
 
-    /** The mark for the block this thread is drawing: a light source's, else an ore's, else a smooth block's, else as alpha(quad, alpha). */
+    /** The mark for the block this thread is drawing: a light source's, else a smooth block's, else as alpha(quad, alpha). */
     public static float markedAlpha(Object quad, float alpha) {
-        return alpha(quad, alpha, EMISSIVE.get()[0], ORE.get()[0], SMOOTH.get()[0]);
+        return alpha(quad, alpha, EMISSIVE.get()[0], SMOOTH.get()[0]);
     }
 
-    /** As alpha(quad, alpha, emissive, ore), METAL_ALPHA or POLISHED_ALPHA for a smooth block's shaded quads that are neither. */
-    public static float alpha(Object quad, float alpha, boolean emissive, boolean ore, int smooth) {
-        if (!emissive && !ore && smooth != ROUGH && !(quad instanceof BakedQuad q && !q.isShade())) {
+    /** As alpha(quad, alpha, emissive), METAL_ALPHA or POLISHED_ALPHA for a smooth block's shaded quads that are no light source's. */
+    public static float alpha(Object quad, float alpha, boolean emissive, int smooth) {
+        if (!emissive && smooth != ROUGH && !(quad instanceof BakedQuad q && !q.isShade())) {
             return smooth == METAL ? METAL_ALPHA : POLISHED_ALPHA;
         }
-        return alpha(quad, alpha, emissive, ore);
-    }
-
-    /** As alpha(quad, alpha, emissive), ORE_ALPHA for an ore's quads that are no light source's. */
-    public static float alpha(Object quad, float alpha, boolean emissive, boolean ore) {
-        return !emissive && ore ? ORE_ALPHA : alpha(quad, alpha, emissive);
+        return alpha(quad, alpha, emissive);
     }
 
     /** The wind kind of a block: plants (bushes, not lily pads) and the halves of double plants, leaves; anything else still. */

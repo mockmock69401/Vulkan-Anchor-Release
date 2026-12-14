@@ -738,19 +738,18 @@ class SceneCompositeTest {
         assertArrayEquals(AtmosphereMath.fogColour(a, level), fogLevel, 1e-6f, "above the horizon as before");
     }
 
-    // ---- 6c. 2026-10-28: block glow and ore glow (slot 33) ----
+    // ---- 6c. 2026-10-28: block glow (slot 33) ----
 
-    private static float[][] glowScene(int blockGlow, int oreGlow) {
+    private static float[][] glowScene(int blockGlow) {
         return scene(settings(c -> {
             c.fogStrength = 0;
             c.blockGlow = blockGlow;
-            c.oreGlow = oreGlow;
         }), frame(MIDNIGHT), false, true, 1);
     }
 
     @Test
     void lightSourcesGlowBrightTexelsAndStrengthZeroIsVanilla() {
-        float[][] on = glowScene(100, 100), off = glowScene(0, 100);
+        float[][] on = glowScene(100), off = glowScene(0);
         assertEquals(1f, on[SceneCompositeMath.GLOW][0]);
         assertEquals(0f, off[SceneCompositeMath.GLOW][0]);
         float[] shaded = {1, 0, 0, 0};
@@ -779,7 +778,7 @@ class SceneCompositeTest {
         assertTrue(COMP.contains("layout(location = 33) uniform vec4 glowParams;"));
         //Session 8 follow-up: the glow times the picked torch light colour's tint (slot 59, 1 at its default: the values above)
         assertArrayEquals(new float[]{1, 1, 1, 0}, on[SceneCompositeMath.GLOW_TINT], 0);
-        float[][] tinted = glowScene(100, 100);
+        float[][] tinted = glowScene(100);
         tinted[SceneCompositeMath.GLOW_TINT] = new float[]{1.5f, 0.8f, 0.4f, 0};
         float[] red = SceneCompositeMath.composite(surface(lava, UP, shaded, new float[]{0, 15, 1}), tinted, LIGHTMAP);
         for (int i = 0; i < 3; i++) assertEquals(bright[i] * tinted[SceneCompositeMath.GLOW_TINT][i], red[i], 1e-5f);
@@ -824,62 +823,46 @@ class SceneCompositeTest {
         assertFalse(LIGHTING_COMP.contains("centreMark != EMISSIVE_ALPHA_CODE"), "the lighting pass shades light sources as any block");
     }
 
+    /**
+     * 2026-12-14: the ore glow is gone. Quartz ore takes no mark of its own (a
+     * rough block's quads keep the alpha given), 252 is no mark, the composite reads no ore code, slot 33 .y is written 0, and the
+     * setting is off the settings screen.
+     */
     @Test
-    void oreSpecksGlowAndTheirHostStoneDoesNot() {
-        assertEquals(LightingMath.ORE_ALPHA_CODE, LightingMath.alphaCode(FoliageMarker.ORE_ALPHA));
-        float[] stone = {0.5f, 0.5f, 0.5f}, coal = {0.15f, 0.15f, 0.15f}, redstone = {0.9f, 0.08f, 0.06f}, netherrack = {0.42f, 0.19f, 0.18f};
-        float[] quartz = {0.86f, 0.82f, 0.77f}, gold = {0.98f, 0.85f, 0.3f}, iron = {0.85f, 0.7f, 0.6f}, copper = {0.85f, 0.45f, 0.3f};
-        java.util.function.BiFunction<float[], float[], float[][]> around = (host, speck) -> {
-            float[][] n = new float[8][];
-            for (int i = 0; i < 8; i++) n[i] = i < 2 && speck != null ? speck : host;
-            return n;
-        };
-        //2026-10-28 (in game: white outlines around coal, redstone and nether gold): stone beside dark or coloured specks is no speck,
-        // nor a coal speck itself, nor netherrack among netherrack
-        assertEquals(0f, SceneCompositeMath.oreSpeck(stone, around.apply(stone, coal)), 1e-6f, "stone beside coal");
-        assertEquals(0f, SceneCompositeMath.oreSpeck(stone, around.apply(stone, redstone)), 1e-6f, "stone beside redstone");
-        assertEquals(0f, SceneCompositeMath.oreSpeck(coal, around.apply(stone, null)), 1e-6f, "coal");
-        assertEquals(0f, SceneCompositeMath.oreSpeck(netherrack, around.apply(netherrack, quartz)), 1e-6f, "netherrack beside quartz");
-        //Specks: quartz by its brightness against netherrack, gold, redstone, copper and iron (2026-10-28: was dark) by their saturation
-        assertEquals(1f, SceneCompositeMath.oreSpeck(quartz, around.apply(netherrack, null)), 1e-6f, "quartz");
-        assertEquals(1f, SceneCompositeMath.oreSpeck(gold, around.apply(netherrack, null)), 1e-6f, "nether gold");
-        assertEquals(1f, SceneCompositeMath.oreSpeck(redstone, around.apply(stone, null)), 1e-6f, "redstone");
-        assertEquals(1f, SceneCompositeMath.oreSpeck(copper, around.apply(stone, null)), 1e-6f, "copper");
-        assertTrue(SceneCompositeMath.oreSpeck(iron, around.apply(stone, null)) > 0.9f, "iron");
-        //2026-10-28 (close up, iron's grey rims and redstone's pale highlights went white): a pale texel in grey stone or deepslate is
-        // no speck, however bright; in netherrack it is (quartz)
-        float[] rim = {0.75f, 0.73f, 0.7f}, deepslate = {0.3f, 0.3f, 0.31f};
-        assertEquals(0f, SceneCompositeMath.oreSpeck(rim, around.apply(stone, null)), 1e-6f, "iron's rim in stone");
-        assertEquals(0f, SceneCompositeMath.oreSpeck(rim, around.apply(deepslate, null)), 1e-6f, "iron's rim in deepslate");
-        //A speck is one on any face: the face shade scales the pixel and its neighbours alike (copper glowed on three faces only)
-        for (float shade : new float[]{0.8f, 0.6f, 0.5f}) {
-            float[] c = {copper[0] * shade, copper[1] * shade, copper[2] * shade}, s = {stone[0] * shade, stone[1] * shade, stone[2] * shade};
-            assertEquals(1f, SceneCompositeMath.oreSpeck(c, around.apply(s, null)), 1e-6f, "copper at face shade " + shade);
+    void netherQuartzOreIsLitAsAnyBlock() throws Exception {
+        FoliageMarker.setEmissive(false);
+        FoliageMarker.setFire(false);
+        FoliageMarker.setSmooth(FoliageMarker.ROUGH);
+        assertEquals(0.7f, FoliageMarker.markedAlpha(null, 0.7f), 0f);
+        assertEquals(1f, FoliageMarker.markedAlpha(null, 1f), 0f);
+        for (Field f : FoliageMarker.class.getFields()) {
+            assertFalse(f.getName().startsWith("ORE"), f.getName());
+            if (f.getType() == float.class && Modifier.isStatic(f.getModifiers())) {
+                assertNotEquals(252, LightingMath.alphaCode(f.getFloat(null)), f.getName());
+            }
         }
-        //No neighbours, or too dark to tell: no speck
-        assertEquals(0f, SceneCompositeMath.oreSpeck(redstone, new float[0][]), 0f);
-        assertEquals(0f, SceneCompositeMath.oreSpeck(new float[]{0.02f, 0.001f, 0.001f}, around.apply(new float[]{0.01f, 0.01f, 0.01f}, null)), 0f);
-        //The glow divides the face's vanilla shade out, so a bottom face glows as a top face does (lower faces were darker)
-        float[] top = SceneCompositeMath.oreGlow(gold, 1, SceneCompositeMath.bakedShade(UP), 1);
-        float[] down = {0, -1, 0};
-        float shadeDown = SceneCompositeMath.FACE_SHADE_DOWN;
-        float[] bottom = SceneCompositeMath.oreGlow(new float[]{gold[0] * shadeDown, gold[1] * shadeDown, gold[2] * shadeDown}, 1,
-                SceneCompositeMath.bakedShade(down), 1);
-        //(by luminance: a dark channel sits on sRGB's linear toe, where half the display value is not half the light)
-        assertEquals(PostMath.luminance(top[0], top[1], top[2]), PostMath.luminance(bottom[0], bottom[1], bottom[2]),
-                PostMath.luminance(top[0], top[1], top[2]) * 0.03f, Arrays.toString(bottom) + " vs " + Arrays.toString(top));
-        for (float v : SceneCompositeMath.oreGlow(new float[]{1, 1, 1}, 1, SceneCompositeMath.bakedShade(down), 1)) {
-            assertTrue(v <= SceneCompositeMath.ORE_GLOW_LEVEL * PostMath.SCENE_WHITE + 1e-6f, "never above white");
+        for (Field f : LightingMath.class.getFields()) assertFalse(f.getName().startsWith("ORE"), f.getName());
+        String lighting = ShaderFiles.read("post/lighting.glsl");
+        for (String text : new String[]{COMP, lighting}) {
+            assertFalse(text.contains("ORE_ALPHA_CODE"));
+            assertFalse(text.contains("oreGlow"));
+            assertFalse(text.contains("oreSpeckAt"));
         }
-        assertArrayEquals(new float[3], SceneCompositeMath.oreGlow(gold, 0, 1, 1), 0f);
-        //The mirror composite has no neighbours: an ore pixel is lit as any block there (the shader reads the ore around it)
-        float[][] on = glowScene(100, 100), off = glowScene(100, 0);
-        float[] shaded = {1, 0, 0, 0};
-        float[] marked = {gold[0] * 0.3f, gold[1] * 0.3f, gold[2] * 0.3f, FoliageMarker.ORE_ALPHA};
-        assertArrayEquals(SceneCompositeMath.composite(surface(marked, UP, shaded, new float[]{0, 12, 1}), off, LIGHTMAP),
-                SceneCompositeMath.composite(surface(marked, UP, shaded, new float[]{0, 12, 1}), on, LIGHTMAP), 1e-6f);
-        assertTrue(COMP.contains("float speck = oreSpeckAt(p, size, colour.rgb, oreHostStep(size, dist));"));
-        assertTrue(COMP.contains("lit += oreGlow(base, speck, bakedShade(normalWorld), glowParams.y);"));
+        assertTrue(COMP.contains("layout(location = 33) uniform vec4 glowParams;"));
+        assertFalse(COMP.contains("glowParams.y"), "slot 33 .y is unused");
+        float[] glow = glowScene(PostProcessSettings.GLOW_MAX)[SceneCompositeMath.GLOW];
+        assertEquals(2f, glow[0], 1e-6f, "the block glow stays in .x");
+        assertEquals(0f, glow[1], 0f, ".y is written 0");
+        assertFalse(Arrays.stream(VisualsConfig.class.getFields()).anyMatch(f -> f.getName().equals("oreGlow")));
+        assertFalse(PostProcessSettings.OPTION_NAMES.contains("ore_glow"));
+        //A file saved with the setting still loads, its other values kept
+        java.nio.file.Path old = java.nio.file.Files.createTempFile("visuals-ore-glow", ".json");
+        try {
+            java.nio.file.Files.writeString(old, "{\"oreGlow\": 50, \"blockGlow\": 40}");
+            assertEquals(40, VisualsConfig.read(old).blockGlow);
+        } finally {
+            java.nio.file.Files.deleteIfExists(old);
+        }
     }
 
     @Test
@@ -1394,7 +1377,6 @@ class SceneCompositeTest {
         c.sunWarmth = 0;
         c.blockLightColour = 0;
         c.blockGlow = 0;
-        c.oreGlow = 0;
         c.farClouds = false;
         c.sunShadows = false;
         c.vanillaShadows = false;

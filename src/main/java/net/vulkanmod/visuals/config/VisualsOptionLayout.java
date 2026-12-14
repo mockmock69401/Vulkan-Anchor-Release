@@ -334,7 +334,6 @@ public final class VisualsOptionLayout {
                             fold("block_light",
                                     percent("block_light_colour", STRENGTH_MAX),
                                     percent("block_glow", GLOW_MAX),
-                                    percent("ore_glow", GLOW_MAX),
                                     LIGHT_REACH),
                             percent("portal_glow", 0, DimensionUniforms.STRENGTH_MAX, Impact.LOW),
                             toggle("edge_cover", Impact.NONE, null)),
@@ -554,7 +553,6 @@ public final class VisualsOptionLayout {
             case "block_light_colour" -> c.blockLightColour;
             case "block_glow" -> c.blockGlow;
             case "light_reach" -> c.lightReach;
-            case "ore_glow" -> c.oreGlow;
             case "edge_cover" -> c.edgeCover ? 1 : 0;
             case "sun_shadows" -> c.sunShadows ? 1 : 0;
             case "vanilla_shadows" -> c.vanillaShadows ? 1 : 0;
@@ -657,7 +655,6 @@ public final class VisualsOptionLayout {
             case "block_light_colour" -> c.blockLightColour = v;
             case "block_glow" -> c.blockGlow = v;
             case "light_reach" -> c.lightReach = v;
-            case "ore_glow" -> c.oreGlow = v;
             case "edge_cover" -> c.edgeCover = v != 0;
             case "sun_shadows" -> c.sunShadows = v != 0;
             case "vanilla_shadows" -> c.vanillaShadows = v != 0;

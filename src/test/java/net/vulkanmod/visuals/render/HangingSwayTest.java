@@ -39,7 +39,7 @@ class HangingSwayTest {
     void theRangeMissesEveryOtherMark() {
         int lo = FoliageMarker.HANG_BASE, hi = FoliageMarker.HANG_BASE + 4 * FoliageMarker.HANG_LEVELS - 1;
         assertTrue(hi < mark(FoliageMarker.POLISHED_ALPHA), "below the lowest other mark (245)");
-        for (float a : new float[]{FoliageMarker.ALPHA, FoliageMarker.EMISSIVE_ALPHA, FoliageMarker.ORE_ALPHA, FoliageMarker.EMISSIVE_FLUID_ALPHA,
+        for (float a : new float[]{FoliageMarker.ALPHA, FoliageMarker.EMISSIVE_ALPHA, FoliageMarker.EMISSIVE_FLUID_ALPHA,
                 FoliageMarker.WATER_ALPHA, FoliageMarker.METAL_ALPHA, FoliageMarker.POLISHED_ALPHA, FoliageMarker.SWAY_ALPHA,
                 FoliageMarker.SWAY_HIGH_ALPHA, FoliageMarker.LEAF_ALPHA, 1.0f}) {
             int m = mark(a);

@@ -77,7 +77,7 @@ public final class SceneCompositeMath {
     }
     /** 2026-10-28: the block-lit light's steeper falloff at full block light colour strength, and the most a channel is lifted. */
     public static final float BLOCK_LIGHT_FALLOFF = 1.0f, BLOCK_LIGHT_KNEE = 0.62f, BLOCK_LIGHT_GAIN_MAX = 16.0f;
-    /** 2026-10-28: scene_copy.comp's glow constants (lightGlow, oreSpeck, oreGlow). */
+    /** 2026-10-28: scene_copy.comp's glow constants (lightGlow). */
     public static final float LIGHT_GLOW_GAIN = 3.0f, LIGHT_GLOW_LOW = 0.3f, LIGHT_GLOW_HIGH = 0.8f, FLUID_GLOW_SCALE = 2.0f;
     /**
      * 2026-11-08: a light source's texel is light by the
@@ -85,12 +85,8 @@ public final class SceneCompositeMath {
      * lit as any block (lightSourceShare). Vanilla's furnace stone and campfire bark reach 0.77, their fire 0.76..1.
      */
     public static final float LIGHT_SOURCE_LOW = 0.78f, LIGHT_SOURCE_HIGH = 0.92f;
-    public static final float ORE_GLOW_LEVEL = 0.8f, ORE_CONTRAST_LOW = 2.0f, ORE_CONTRAST_HIGH = 3.0f, ORE_SAT_LOW = 0.15f, ORE_SAT_HIGH = 0.3f,
-            ORE_HOST_SAT_LOW = 0.2f, ORE_HOST_SAT_HIGH = 0.4f,
-            ORE_HOST_MIN = 0.02f, ORE_VALUE_MIN = 0.03f, ORE_SHADE_MIN = 0.2f;
-    /** The shader's oreHostStep: the ore's pixels this share of a block around are read, at most ORE_HOST_STEP_MAX pixels (shader only). */
-    public static final float ORE_HOST_BLOCKS = 0.3f, ORE_HOST_STEP_MAX = 16.0f;
-    public static final float ORE_LIGHTMAP_MIN = 0.15f;
+    /** Without the albedo a light source's colour is vanilla's over vanilla's lightmap, taken no lower than this (was ORE_LIGHTMAP_MIN). */
+    public static final float SOURCE_LIGHTMAP_MIN = 0.15f;
     public static final float LIGHT_SPLIT_MIN = 0.00001f;
     /** 2026-12-06: skyLitShare takes a channel's own split from LOW (linear light above the floor) and fully from HIGH; below, the luminance split. */
     public static final float SHARE_CHANNEL_LOW = 0.01f, SHARE_CHANNEL_HIGH = 0.06f;
@@ -233,48 +229,6 @@ public final class SceneCompositeMath {
         return AtmosphereMath.smoothstep(LIGHT_SOURCE_LOW, LIGHT_SOURCE_HIGH, m);
     }
 
-    /** 2026-10-28: a colour's saturation (display values), 0 grey .. 1 a pure hue; the face shade and the light's brightness leave it. */
-    public static float saturation(float[] c) {
-        float m = Math.max(c[0], Math.max(c[1], c[2]));
-        return m > 0 ? (m - Math.min(c[0], Math.min(c[1], c[2]))) / m : 0;
-    }
-
-    /** 2026-10-28: the lower median of values (the shader's lowerMedian). */
-    static float lowerMedian(float[] values) {
-        float[] s = values.clone();
-        java.util.Arrays.sort(s);
-        return s[(s.length - 1) / 2];
-    }
-
-    /**
-     * 2026-10-28: how much an ore pixel with vanilla colour own (display) is a speck, against the ore's own pixels around it (the
-     * shader's oreSpeckAt reads eight about ORE_HOST_BLOCKS of a block away; none: no speck). Against their medians: ORE_CONTRAST_LOW..HIGH
-     * times as bright, or ORE_SAT_LOW..HIGH more saturated.
-     */
-    public static float oreSpeck(float[] own, float[][] neighbours) {
-        if (Math.max(own[0], Math.max(own[1], own[2])) < ORE_VALUE_MIN || neighbours.length == 0) return 0;
-        float[] lums = new float[neighbours.length], sats = new float[neighbours.length];
-        for (int i = 0; i < neighbours.length; i++) {
-            lums[i] = PostMath.luminance(neighbours[i][0], neighbours[i][1], neighbours[i][2]);
-            sats[i] = saturation(neighbours[i]);
-        }
-        float contrast = PostMath.luminance(own[0], own[1], own[2]) / Math.max(lowerMedian(lums), ORE_HOST_MIN);
-        float hostSat = lowerMedian(sats), satDiff = saturation(own) - hostSat;
-        //the brightness rule only in a coloured host (netherrack): in grey stone a speck is told by its colour (iron's grey rims stay)
-        return Math.max(AtmosphereMath.smoothstep(ORE_CONTRAST_LOW, ORE_CONTRAST_HIGH, contrast) * AtmosphereMath.smoothstep(ORE_HOST_SAT_LOW, ORE_HOST_SAT_HIGH, hostSat),
-                AtmosphereMath.smoothstep(ORE_SAT_LOW, ORE_SAT_HIGH, satDiff));
-    }
-
-    /**
-     * 2026-10-28: the light an ore texel adds (scene units) at the ore glow strength (slot 33 .y), whatever light reaches it: its colour
-     * base (display) with the face's vanilla shade (bakedShade, linear) divided out, never above white, x speck.
-     */
-    public static float[] oreGlow(float[] base, float speck, float shade, float strength) {
-        float k = ORE_GLOW_LEVEL * speck * Math.max(strength, 0), s = Math.max(shade, ORE_SHADE_MIN);
-        float[] out = new float[3];
-        for (int i = 0; i < 3; i++) out[i] = Math.min(PostMath.displayToLinear(base[i]) * PostMath.SCENE_WHITE / s, PostMath.SCENE_WHITE) * k;
-        return out;
-    }
 
     /** Final fix R1: an exposure as the composite applies it, mix(1, e, look) (look: slot 29 .x, the sun-shading setting). */
     public static float looked(float e, float look) {
@@ -565,7 +519,7 @@ public final class SceneCompositeMath {
         boolean passRan = lighting[2] > 0.5f;
         float weight = clamp01(look[0]);
         int code = LightingMath.alphaCode(px.colour[3]);
-        boolean plant = code == LightingMath.PLANT_ALPHA_CODE, emissive = LightingMath.isEmissiveCode(code), ore = code == LightingMath.ORE_ALPHA_CODE;
+        boolean plant = code == LightingMath.PLANT_ALPHA_CODE, emissive = LightingMath.isEmissiveCode(code);
         boolean cloud = !px.fromLod && px.cloud;
         float[] lt = passRan ? px.lt : new float[]{1, 1, 0, 1};
         float plantSun = passRan && plant ? px.plantSun : -1;
@@ -585,7 +539,7 @@ public final class SceneCompositeMath {
                 base = px.albedo;
             } else if (known) {
                 float[] lmd = lightmapDisplay(lm, block, sky);
-                for (int i = 0; i < 3; i++) base[i] = Math.min(px.colour[i] / Math.max(lmd[i], ORE_LIGHTMAP_MIN), 1);
+                for (int i = 0; i < 3; i++) base[i] = Math.min(px.colour[i] / Math.max(lmd[i], SOURCE_LIGHTMAP_MIN), 1);
             }
             emission = emissiveFluid ? 1 : lightSourceShare(base, px.normal);
         }
@@ -690,25 +644,13 @@ public final class SceneCompositeMath {
             }
             if (isWater) lit = WaterMath.waterColour(lit, kind * water[0], mul(scale(mul(mul(lightAll, perLight), ao), water[1]), slots[WATER_TINT]));
         }
-        //2026-10-28: light sources glow; an ore's specks add their own light (its albedo, or vanilla's colour over vanilla's lightmap)
+        //2026-10-28: light sources glow
         float[] glow = slots[GLOW];
         if (emission > 0) {
             float[] glowing = mul(scale(scene, lightGlow(px.colour, glow[0] * (emissiveFluid ? FLUID_GLOW_SCALE : 1))), slots[GLOW_TINT]);
             float[] mixed = new float[3];
             for (int i = 0; i < 3; i++) mixed[i] = mix(lit[i], glowing[i], emission);
             lit = mixed;
-        } else if (ore && !cloud && !px.fromLod && glow[1] > 0) {
-            float[] base = new float[]{px.colour[0], px.colour[1], px.colour[2]};
-            boolean readable = true;
-            if (hasAlbedo) {
-                base = px.albedo;
-            } else if (known) {
-                float[] lmd = lightmapDisplay(lm, block, sky);
-                readable = Math.max(lmd[0], Math.max(lmd[1], lmd[2])) >= ORE_LIGHTMAP_MIN;
-                for (int i = 0; i < 3; i++) base[i] = Math.min(px.colour[i] / Math.max(lmd[i], ORE_LIGHTMAP_MIN), 1);
-            }
-            //One pixel has no neighbours here, so no speck (the shader's oreSpeckAt reads the ore's pixels around it)
-            if (readable) lit = add(lit, oreGlow(base, oreSpeck(px.colour, new float[0][]), bakedShade(px.normal), glow[1]));
         }
         int debug = (int) Math.floor(lightMode[0] + 0.5f);
         if (debug >= DEBUG_SKY_VIEW && debug <= DEBUG_SHARE_VIEW) return rgba(debugView(debug, known, skyT, blockT, share, sunPart), 0);
