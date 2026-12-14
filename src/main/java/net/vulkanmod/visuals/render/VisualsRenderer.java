@@ -124,6 +124,13 @@ public final class VisualsRenderer {
     private final Matrix4f vanillaMvp = new Matrix4f();
     private final SmoothDayTime shadowDayTime = new SmoothDayTime();
     private final SkyExposure skyExposure = new SkyExposure();
+    //2026-12-14: the water surface the camera looks up to (WaterSurfaceSearch), kept while the eye stays in one block for SURFACE_KEEP_NS:
+    // its world height (NaN none), whether the eye's column is capped, and for which level and block
+    private static final long SURFACE_KEEP_NS = 250_000_000L;
+    private double surfaceTop = Double.NaN;
+    private boolean surfaceCapped;
+    private Object surfaceLevel;
+    private long surfaceBlock = Long.MIN_VALUE, surfaceAt;
     private final RippleClock rippleClock = new RippleClock();
     //2026-10-29: the flow clock's seconds at the last atmosphere capture (the raindrops' rings keep time with the ripples)
     private double flowSeconds;
@@ -250,23 +257,46 @@ public final class VisualsRenderer {
     }
 
     /**
-     * 2026-11-09 (session 2b): the water's open surface above the eye (blocks): up the eye's column while it holds water, to the top
-     * water block's fluid height; 0 when the eye is in no water, the column is capped by a solid block or runs past SURFACE_SCAN.
+     * 2026-12-14: the water surface the eye looks up to (WaterSurfaceSearch): its own column's, else under a roof the nearest open
+     * column's; searched again when the eye moves to another block or after SURFACE_KEEP_NS (blocks placed or broken).
      */
-    static float surfaceAbove(ClientLevel level, double eyeX, double eyeY, double eyeZ) {
-        BlockPos.MutableBlockPos pos = BlockPos.containing(eyeX, eyeY, eyeZ).mutable();
-        if (!level.getFluidState(pos).is(FluidTags.WATER)) return 0;
-        for (int i = 0; i < UnderwaterUniforms.SURFACE_SCAN; i++) {
-            pos.move(0, 1, 0);
-            if (pos.getY() >= level.getMaxBuildHeight()) return 0;
-            if (level.getFluidState(pos).is(FluidTags.WATER)) continue;
-            if (level.getBlockState(pos).isSolidRender(level, pos)) return 0;
-            pos.move(0, -1, 0);
-            FluidState top = level.getFluidState(pos);
-            float up = (float) (pos.getY() + top.getHeight(level, pos) - eyeY);
-            return up > 0 ? up : 0;
+    WaterSurfaceSearch.Result surface(ClientLevel level, double eyeX, double eyeY, double eyeZ) {
+        long block = BlockPos.asLong((int) Math.floor(eyeX), (int) Math.floor(eyeY), (int) Math.floor(eyeZ));
+        long now = System.nanoTime();
+        if (level != this.surfaceLevel || block != this.surfaceBlock || now - this.surfaceAt > SURFACE_KEEP_NS) {
+            WaterSurfaceSearch.Result r = WaterSurfaceSearch.find(probe(level), eyeX, eyeY, eyeZ, WaterSurfaceSearch.RADIUS,
+                    UnderwaterUniforms.SURFACE_SCAN, level.getMaxBuildHeight());
+            this.surfaceTop = r.surfaceUp() > 0 ? eyeY + r.surfaceUp() : Double.NaN;
+            this.surfaceCapped = r.capped();
+            this.surfaceLevel = level;
+            this.surfaceBlock = block;
+            this.surfaceAt = now;
         }
-        return 0;
+        double up = Double.isNaN(this.surfaceTop) ? 0 : this.surfaceTop - eyeY;
+        return new WaterSurfaceSearch.Result(up > 0 ? (float) up : 0, this.surfaceCapped);
+    }
+
+    /** The world as WaterSurfaceSearch reads it. */
+    static WaterSurfaceSearch.Probe probe(ClientLevel level) {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        return new WaterSurfaceSearch.Probe() {
+            @Override
+            public boolean water(int x, int y, int z) {
+                return level.getFluidState(pos.set(x, y, z)).is(FluidTags.WATER);
+            }
+
+            @Override
+            public boolean solid(int x, int y, int z) {
+                pos.set(x, y, z);
+                return level.getBlockState(pos).isSolidRender(level, pos);
+            }
+
+            @Override
+            public float height(int x, int y, int z) {
+                pos.set(x, y, z);
+                return level.getFluidState(pos).getHeight(level, pos);
+            }
+        };
     }
 
     /** The vanilla render distance in blocks, which the fog is judged against (the lighting, the atmosphere and DH's composite). */
@@ -1012,12 +1042,16 @@ public final class VisualsRenderer {
             float farSections = farSections(lod);
             boolean copies = this.depthCapture != null && this.depthCapture.captured(serial, main.width(), main.height());
             //2026-11-09 (session 2b): with the camera in water, the open surface above it and its sky light
+            //2026-12-14: under a roof the nearest open surface, the light still the capped column's (WaterSurfaceSearch)
             float surfaceUp = 0, skyAccess = 0;
+            boolean capped = true;
             if (this.atmosphere != null && this.atmosphere.serial() == serial && this.atmosphere.cameraInWater()) {
-                surfaceUp = surfaceAbove(level, camera.x, camera.y, camera.z);
+                WaterSurfaceSearch.Result surface = surface(level, camera.x, camera.y, camera.z);
+                surfaceUp = surface.surfaceUp();
+                capped = surface.capped() || surfaceUp <= 0;
                 skyAccess = level.getBrightness(LightLayer.SKY, BlockPos.containing(camera)) / 15f;
             }
-            this.post.prepareUnderwater(UnderwaterUniforms.compute(settings, this.atmosphere, serial, hasSkyLight, surfaceUp, skyAccess, copies));
+            this.post.prepareUnderwater(UnderwaterUniforms.compute(settings, this.atmosphere, serial, hasSkyLight, surfaceUp, capped, skyAccess, copies));
             this.post.prepareSky(sky(settings, level, camera, serial));
             //2026-11-13 (session 19): the End's galaxy and the Nether's heat haze
             this.post.prepareDimension(dimension(settings, level, camera));

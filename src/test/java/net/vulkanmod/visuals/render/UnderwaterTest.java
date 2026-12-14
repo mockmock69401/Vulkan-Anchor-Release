@@ -338,6 +338,16 @@ class UnderwaterTest {
         for (int i = 0; i < 3; i++) assertEquals(wet.light()[i] * UnderwaterUniforms.CAVE_LIGHT_FLOOR, dark[i], 1e-5f, "no sky light: the floor");
         float[] lit = UnderwaterUniforms.compute(DEFAULT, noon, SERIAL, true, 0, 1, false).light();
         for (int i = 0; i < 3; i++) assertEquals(wet.light()[i], lit[i], 1e-5f, "full sky light: the open water's");
+        //2026-12-14: under a roof with an open surface found beyond it (WaterSurfaceSearch): the surface is drawn, the light stays the
+        // capped column's
+        UnderwaterUniforms.Values roofed = UnderwaterUniforms.compute(DEFAULT, noon, SERIAL, true, 5, true, 0.25f, false);
+        assertEquals(5f, roofed.surfaceUp(), 0f);
+        assertTrue(roofed.roofed(), "a surface beyond a roof: slot 38 .w gets its 2");
+        assertFalse(UnderwaterUniforms.compute(DEFAULT, noon, SERIAL, true, 5, false, 0.25f, false).roofed());
+        assertFalse(cave.roofed(), "capped with no surface: nothing to see through");
+        for (int i = 0; i < 3; i++) assertEquals(cave.light()[i], roofed.light()[i], 1e-5f);
+        UnderwaterUniforms.Values open = UnderwaterUniforms.compute(DEFAULT, noon, SERIAL, true, 5, false, 0.25f, false);
+        for (int i = 0; i < 3; i++) assertEquals(wet.light()[i], open.light()[i], 1e-5f, "an open column: the open water's light");
         for (float sky = 0; sky < 1; sky += 0.0625f) {
             assertTrue(UnderwaterUniforms.caveAccess(sky + 0.0625f) > UnderwaterUniforms.caveAccess(sky), "darker inward, never brighter");
         }
