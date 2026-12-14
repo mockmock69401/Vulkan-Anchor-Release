@@ -404,7 +404,9 @@ public final class SceneCompositeMath {
         float surfaceUp = params[0], h0 = Math.max(surfaceUp, 0), visibility = params[1];
         float[] light = {lightSlot[0], lightSlot[1], lightSlot[2]};
         float t = UnderwaterMath.underwaterSurfaceDistance(surfaceUp, px.dir);
-        if (!UnderwaterMath.underwaterThroughSurface(surfaceUp, t, px.dir[1], px.dist, px.sky)) {
+        //2026-12-14: slot 38 .w's 2, a surface found beyond a roof (UnderwaterUniforms.Values.roofed); the composite judges that by the
+        // depth before the translucent terrain, which this model's pixel does not carry: its own distance stands in
+        if (!UnderwaterMath.underwaterThroughSurface(surfaceUp, t, px.dir[1], px.dist, px.sky, lightSlot[3] > 1.5f)) {
             return UnderwaterMath.underwaterMedium(shown, px.sky ? UnderwaterMath.UNDERWATER_LONGEST : px.dist, surfaceUp > 0 ? px.dir[1] : Math.min(px.dir[1], 0),
                     h0, light, visibility);
         }

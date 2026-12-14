@@ -37,13 +37,23 @@ public final class UnderwaterUniforms {
      */
     public static final float CAVE_LIGHT_FLOOR = 0.25f;
 
+    /**
+     * roofed (2026-12-14): the surface is one found beyond a roof over the eye's column (WaterSurfaceSearch), so only what stands
+     * UNDERWATER_ROOFED_CLEARANCE above its plane is seen through it (a roof just over the water is not); slot 38 .w is beforeValid (1)
+     * plus roofed (2).
+     */
     public record Values(float surfaceUp, float visibility, float ripples, float density, float[] offsets, float[] light, boolean beforeValid,
-                         float[] air) {
+                         float[] air, boolean roofed) {
+        public Values(float surfaceUp, float visibility, float ripples, float density, float[] offsets, float[] light, boolean beforeValid,
+                      float[] air) {
+            this(surfaceUp, visibility, ripples, density, offsets, light, beforeValid, air, false);
+        }
+
         public void write(LooseUniformWriter w) {
             if (w.has(PARAMS)) w.putVec4(PARAMS, this.surfaceUp, this.visibility, this.ripples, this.density);
             if (w.has(RIPPLE_A)) w.putVec4(RIPPLE_A, this.offsets[0], this.offsets[1], this.offsets[2], this.offsets[3]);
             if (w.has(RIPPLE_B)) w.putVec4(RIPPLE_B, this.offsets[4], this.offsets[5], this.offsets[6], this.offsets[7]);
-            if (w.has(LIGHT)) w.putVec4(LIGHT, this.light[0], this.light[1], this.light[2], this.beforeValid ? 1 : 0);
+            if (w.has(LIGHT)) w.putVec4(LIGHT, this.light[0], this.light[1], this.light[2], (this.beforeValid ? 1 : 0) + (this.roofed ? 2 : 0));
             AtmosphereUniforms.writeBlock(w, this.air, AIR_SLOTS);
         }
     }
@@ -71,6 +81,15 @@ public final class UnderwaterUniforms {
      */
     public static Values compute(PostProcessSettings s, AtmosphereFrame frame, long serial, boolean hasSky, float surfaceUp, float skyAccess,
                                  boolean beforeValid) {
+        return compute(s, frame, serial, hasSky, surfaceUp, !(surfaceUp > 0), skyAccess, beforeValid);
+    }
+
+    /**
+     * 2026-12-14: capped, the eye's own column has a roof over its water (the light by the camera's sky light, caveAccess) while surfaceUp
+     * may be the nearest open surface's beyond the roof (WaterSurfaceSearch), which the composite draws where the view reaches it.
+     */
+    public static Values compute(PostProcessSettings s, AtmosphereFrame frame, long serial, boolean hasSky, float surfaceUp, boolean capped,
+                                 float skyAccess, boolean beforeValid) {
         if (!drawn(s) || frame == null || frame.serial() != serial || !frame.cameraInWater()) return off(s);
         float[] offsets = frame.rippleOffset() != null && frame.rippleOffset().length >= 8 ? frame.rippleOffset().clone() : new float[8];
         for (int i = 0; i < offsets.length; i++) if (!Float.isFinite(offsets[i])) offsets[i] = 0;
@@ -78,12 +97,12 @@ public final class UnderwaterUniforms {
         if (hasSky && AtmosphereUniforms.drawsNothing(s)) air = AtmosphereUniforms.none(air);
         float up = surfaceUp > 0 && Float.isFinite(surfaceUp) ? surfaceUp : 0;
         float[] light = light(s, frame, hasSky);
-        float access = up > 0 ? 1 : caveAccess(skyAccess);
+        float access = capped ? caveAccess(skyAccess) : 1;
         //2026-11-10 (session 8): the picked underwater colour (ShaderColours.UNDERWATER) tints the light the water's own colour is lit by
         // (underwater.glsl uses slot 38 for nothing else), exactly 1 at its default
         float[] tint = s.colours().tint(ShaderColours.Colour.UNDERWATER);
         for (int i = 0; i < 3; i++) light[i] = light[i] * access * tint[i];
-        return new Values(up, s.underwaterVisibility(), Math.max(0, s.waterRipples()), s.waterRippleDensity(), offsets, light, beforeValid, air);
+        return new Values(up, s.underwaterVisibility(), Math.max(0, s.waterRipples()), s.waterRippleDensity(), offsets, light, beforeValid, air, capped && up > 0);
     }
 
     /** The share of the daylight lighting the water under a capped column with this sky light (0..1): CAVE_LIGHT_FLOOR at 0, 1 at 1. */

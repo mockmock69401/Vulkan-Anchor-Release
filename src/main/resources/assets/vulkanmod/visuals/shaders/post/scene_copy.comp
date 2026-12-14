@@ -660,7 +660,7 @@ ivec2 underwaterPixelOf(vec3 worldDir, ivec2 size, out float fade) {
 // of the surface); false for the sky, the other side, or no copy this frame
 bool underwaterSideAt(ivec2 q, ivec2 size, bool above, out vec3 at) {
     at = vec3(0.0);
-    if (underwaterLight.w < 0.5) {
+    if (mod(underwaterLight.w, 2.0) < 0.5) {
         return false;
     }
     float depth = texelFetch(beforeTranslucent, q, 0).r;
@@ -671,7 +671,7 @@ bool underwaterSideAt(ivec2 q, ivec2 size, bool above, out vec3 at) {
     float dist = length(at);
     vec3 dirQ = at/max(dist, 1e-6);
     float tq = underwaterSurfaceDistance(underwaterParams.x, dirQ);
-    if (!underwaterThroughSurface(underwaterParams.x, tq, dirQ.y, dist, false)) {
+    if (!underwaterThroughSurface(underwaterParams.x, tq, dirQ.y, dist, false, underwaterLight.w > 1.5)) {
         return !above;
     }
     return above && dist - tq < UNDERWATER_LAND_MAX;
@@ -708,7 +708,24 @@ vec3 underwaterView(ivec2 p, ivec2 size, vec3 dir, float dist, bool sky, vec3 sh
     vec3 light = underwaterLight.rgb;
     float visibility = underwaterParams.y;
     float t = underwaterSurfaceDistance(surfaceUp, dir);
-    if (!underwaterThroughSurface(surfaceUp, t, dir.y, dist, sky)) {
+    //2026-12-14: slot 38 .w's 2, a surface found beyond a roof (UnderwaterUniforms.Values.roofed). The water's own surface draws at
+    // that plane and the roof's underside just above it, so what lies there is judged by the depth before the translucent terrain
+    // (no water in it): the sky or land standing UNDERWATER_ROOFED_CLEARANCE above the plane shows through, the roof stays water;
+    // without that copy this frame nothing does
+    bool roofed = underwaterLight.w > 1.5;
+    bool through;
+    if (roofed) {
+        through = false;
+        if (mod(underwaterLight.w, 2.0) > 0.5) {
+            float d0 = texelFetch(beforeTranslucent, p, 0).r;
+            bool sky0 = d0 == FAR;
+            float dist0 = sky0 ? UNDERWATER_LONGEST : length(viewPosition(invVanillaProj, pixelUvGl(p, size), d0));
+            through = underwaterThroughSurface(surfaceUp, t, dir.y, dist0, sky0, true);
+        }
+    } else {
+        through = underwaterThroughSurface(surfaceUp, t, dir.y, dist, sky);
+    }
+    if (!through) {
         //Without an open surface above, the water does not brighten upward
         return underwaterMedium(shown, sky ? UNDERWATER_LONGEST : dist, surfaceUp > 0.0 ? dir.y : min(dir.y, 0.0), h0, light, visibility);
     }
