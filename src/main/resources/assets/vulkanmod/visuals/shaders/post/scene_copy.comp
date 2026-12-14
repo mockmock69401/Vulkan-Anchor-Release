@@ -1,0 +1,1853 @@
+#version 450
+//W7: the scene composite (boundary 3.2), one invocation per full-resolution pixel. It turns vanilla's frame into the lit scene in W2's
+// scene units (postmath.glsl) and assembles the other packages' exports; it redesigns none of them:
+//   sky pixel (nothing wrote the depth): W4's skyColour + sunGlow, W6's sunDisc and (round, session 5) moonDisc, W4's vanillaStars
+//     (vanilla's stars and square moon), the aurora (aurora.glsl, session 5), then the far clouds over it (clouds.glsl cloudMarch, W4
+//     cloudOver). Without an atmosphere (W4's NONE) and without sky light (NO_SKY: the End keeps its sky box, B17) the game's pixel,
+//     converted, plus the aurora; under an environmental fog W4's fog colour.
+//   geometry pixel (vanilla or LOD, viewpos.glsl):
+//     1. vanillaToScene (W2) of the main colour
+//     2. its light: sky and block levels from the light volume or the LOD light (lightvolume.glsl pixelLight), the sky light lifted
+//        where the sun reaches (RelightMath's lift), water's side sky (B12), the held light (B16); vanilla's lightmap (lightmapTex)
+//        turns the levels into colours and the colour is scaled from the old light to the new (relightGain, the held gain bound)
+//     3. its sky-lit share (from the lightmap) takes W5's sun factor (lightingAt, sunShadingAt; plant pixels their own plantSunTex,
+//        light-source pixels none where they are light, B13), with vanilla's baked face shade divided out under the sun weight (W5 replaces it), the
+//        light colour (slots 22/23, B15) and the sky exposure; the block-lit share keeps its colour and takes the block exposure (B14).
+//        Translucent pixels (water, ice, glass, slime) have no face shade divided out: they are a texel blended over what lies behind
+//     4. water: W6's waterColour over the length the view travels through it, lit by what a white texel here receives
+//     5. W4's haze over the view distance (hazeAmount: the lifted sky light given to sunShadingAt, water its unlifted one as W6's
+//        reflection takes it, LOD pixels full), then the far clouds in front of it
+//     6. alpha: W6's reflectionMark of W5's translucent kind (0 for sky, and everywhere when the lighting pass did not run)
+//   vanilla's own clouds (B3) take no lighting at all; the light debug views 1..3 (B18) replace the colour.
+// W10: the ambient occlusion (aoTex, binding 13, ao.glsl's aoAt) at slot 10 .x's strength darkens only the sky light's ambient part
+// (the sun shading's level without direct sun) and the lightmap's no-light floor; never the direct sun, block light or the sky.
+// Final fix R1 (B20): every exposure added here (NO_SKY_, UNDERWATER_, DAY_BLOCK_, NIGHT_SKY_, OVERCAST_, UNDERGROUND_SKY_EXPOSURE) is
+// mix(1, E, look), look = W4's slot 29 .x (the sun-shading setting / 100); they do not depend on whether the lighting pass ran, and the
+// sky-light ones skip only light an active light volume does not know yet (a section still loading; with the volume off every pixel takes them). Final fix R2: under water is slot 29 .y (the
+// camera's fluid), not the fog colour.
+// 2026-11-09 (session 2b): with the camera in water every pixel, sky included, is then seen through the water (underwaterView,
+// underwater.glsl): what it shows (at UNDERWATER_EXPOSURE) through the water between, and where the view rises to the surface (slots
+// 35..38) Snell's window onto the sky of the air above (slots 39..45, W4's struct Atmosphere as if the camera were in the open air) or
+// the land behind the surface (the depth before the translucent terrain, binding 17), rippled, and the water mirrored outside it.
+// SceneCompositeMath mirrors every const and the per-pixel combination here (SceneCompositeTest): change both together.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#ifdef PARTICLE_PASS
+//Session 14 follow-up: the translucent particles' pass reads the composite back (the tile's pixels) and writes its particles over it
+layout(binding = 0, rgba16f) uniform restrict image2D sceneOut;
+#else
+layout(binding = 0, rgba16f) uniform writeonly restrict image2D sceneOut;
+#endif
+layout(binding = 1) uniform sampler2D mainColour;
+layout(binding = 2) uniform sampler2D mainDepth;
+layout(binding = 3) uniform sampler2D lodDepth;
+layout(binding = 4) uniform sampler2D lightTex;
+layout(binding = 5) uniform sampler2D cloudMap;
+layout(binding = 6, std430) readonly restrict buffer LightData { uint lightData[]; };
+layout(binding = 7, std430) readonly restrict buffer LightReady { uint lightReady[]; };
+layout(binding = 8) uniform sampler2D lightmapTex;
+layout(binding = 9) uniform sampler2D sunTex;
+layout(binding = 10) uniform usampler2D lodLight;
+layout(binding = 11, std430) readonly restrict buffer HeldLight { uint heldLight[]; };
+layout(binding = 12) uniform sampler2D plantSunTex;
+//W10: the ambient occlusion (ao_blur.comp's aoOut: r visibility, g view distance), read only when it ran (pass ran and slot 10 .x > 0)
+layout(binding = 13) uniform sampler2D aoTex;
+//2026-10-23: the terrain light (TerrainLightTarget), read by lightvolume.glsl's pixelLight while lightCamera.w is 2
+layout(binding = 14, r32ui) uniform readonly restrict uimage2D terrainLight;
+//2026-10-23: the albedo of each pixel's front fragment (TerrainLightTarget)
+layout(binding = 15, r32ui) uniform readonly restrict uimage2D terrainAlbedo;
+//2026-10-29: the main colour right after the translucent terrain (VkDepthCapture.captureColour; mainColour itself when not taken)
+layout(binding = 16) uniform sampler2D colourAfterTranslucent;
+//2026-11-09 (session 2b): vanilla's depth right before its translucent terrain (VkDepthCapture BEFORE; the main depth when not taken,
+// then slot 38 .w is 0 and it is not read): what lies behind the water's surface seen from below
+layout(binding = 17) uniform sampler2D beforeTranslucent;
+//2026-11-10 (session 9, PBR): the terrain's material images (TerrainLightTarget's normal and specular, pbr.glsl). Read only by
+// postSceneCopy.PBR (and .TINTED.PBR), which VkPostProcess runs while this frame's terrain wrote them; bound always (the albedo stands in)
+layout(binding = 18, r32ui) uniform readonly restrict uimage2D terrainNormal;
+layout(binding = 19, r32ui) uniform readonly restrict uimage2D terrainSpecular;
+//2026-11-12 (shader roadmap session 14): the sun's open share (sunopen.glsl) is the same for every pixel of a frame: postSceneCopy.SUN_OPEN
+// (SUN_OPEN_PASS, one invocation) works it out once into this buffer right before the composite, which reads it. Every pixel near
+// the sun used to work it out itself (its taps and a 4x4 inverse): up to +0.3 ms at 2560x1440 looking toward a high sun
+layout(binding = 20, std430) restrict buffer SunOpenShare { float sunOpenShareValue; };
+//Session 14 follow-up: one flag per workgroup tile (row-major over the dispatch), set by the composite where a pixel of the tile is a
+// translucent particle (cleared to 0 before it each frame); the .PARTICLES pass works only the flagged tiles
+layout(binding = 21, std430) restrict buffer ParticleTiles { uint particleTile[]; };
+//2026-11-12 (session 14 follow-up, Half-resolution Weather & Sky): .SKY_HALF writes, at half the size, the far clouds' march (farCloudMarch,
+// its distances from the camera) and the aurora, with the texel's view distance in w; the composite reads them while halfParams.x is 1
+layout(binding = 22, rgba16f) uniform restrict image2D skyHalfCloud;
+layout(binding = 23, rgba16f) uniform restrict image2D skyHalfAurora;
+//2026-11-25 (the far clouds always at half size): the last frame's skyHalfCloud, which .SKY_HALF blends into this frame's
+layout(binding = 29, rgba16f) uniform readonly restrict image2D skyHalfHistory;
+//2026-11-12 (shader roadmap session 15): the round moon's face (MoonFace: albedo and slopes with their mips, water.glsl moonShape)
+layout(binding = 24) uniform sampler2D moonFace;
+//2026-11-13 (shader roadmap session 19): .HEAT writes, at a quarter of the size, the Nether's heat haze (heat.glsl): rg the offset the final
+// colour reads the scene at (uv units), b the heat; the final pass reads it while its heatParams.x is 1
+layout(binding = 25, rgba16f) uniform restrict image2D heatField;
+//Session 19: the End galaxy's band and nebulae, baked once (GalaxyMap, galaxy.glsl galaxyMapCoord's layout); read while dimensionParams.x > 0
+layout(binding = 26) uniform sampler2D galaxyMap;
+//2026-11-15 (shader roadmap session 25): the footprints' map (FootprintMath, footprint.glsl)
+layout(binding = 27) uniform usampler2D footprintMap;
+//2026-11-16: where the rain falls on the ground (WetClimateMap, wetclimate.glsl)
+layout(binding = 28) uniform usampler2D wetClimateMap;
+//2026-11-25: the aurora's footprint noise (postAuroraMap, aurora.glsl AURORA_FOOTPRINT_MAP), written this frame while halfParams.w is 1
+layout(binding = 30) uniform sampler2D auroraFootprintMap;
+//2026-11-28: the anime style's painted pieces (PaintedClouds, clouds.glsl paintedClouds)
+layout(binding = 31) uniform sampler2D paintedAtlas;
+//2026-12-04: the depth right after the opaque terrain, before the entities and the particles (VkDepthCapture TERRAIN, taken while the
+// Anime Nether's lava look runs; the main depth when not taken): netherlook.glsl's shore looks only at the terrain
+layout(binding = 32) uniform sampler2D terrainDepth;
+
+//Slots (boundary 3.2). 0, 1, 2, 8 fixed meanings (W4 writes them); 3..7, 9, 25 W4's struct Atmosphere in field order; 26..28 W4's
+// star inputs; 29 W4's look slot; 30..34 W4's reserved slots
+layout(location = 0) uniform mat4 invVanillaProj;
+layout(location = 1) uniform mat4 invLodProj;
+layout(location = 2) uniform mat4 invView;//view to world rotation
+layout(location = 3) uniform vec4 atmosphereSun;
+layout(location = 4) uniform vec4 atmosphereSunLight;
+layout(location = 5) uniform vec4 atmosphereMoonLight;
+layout(location = 6) uniform vec4 atmosphereDepth;
+layout(location = 7) uniform vec4 atmosphereAmbient;
+layout(location = 8) uniform vec4 depthParams;//x LodClamp.CLAMP_THRESHOLD, y 1 when the LOD depth is valid
+layout(location = 9) uniform vec4 atmosphereGlow;
+//Clean LightingUniforms: x AO strength, y sun-shading weight (setting x day x sky exposure), z 1 when the lighting pass ran, w sunHeightTerm
+layout(location = 10) uniform vec4 lighting;
+//Clean LightingUniforms: x water-depth strength, y WaterMath.ambient, z sun-up factor (0 night .. 1 day), w that x the camera's sky exposure
+layout(location = 11) uniform vec4 waterParams;
+//W4's cloud block (CloudUniforms.COPY_FIRST): clouds.glsl's cloudShape and cloudOffset, then CloudLight
+layout(location = 12) uniform vec4 cloudShape;
+layout(location = 13) uniform vec4 cloudOffset;
+layout(location = 14) uniform vec4 cloudLit;
+layout(location = 15) uniform vec4 cloudAmbient;
+layout(location = 16) uniform vec4 cloudLightDir;
+//2026-11-22: clouds.glsl's cloudLevel (CloudUniforms.level): the levels' lowest and highest offset in blocks, the level lattice's cell, 1 = on
+layout(location = 80) uniform vec4 cloudLevel;
+//Clean ShadowUniforms.writeCopy: x 1 when a cascade is drawn (not needed here: W5's sun visibility already says it)
+layout(location = 17) uniform vec4 shadowParams;
+//Clean LightVolumeUniforms (COPY_FIRST 18): lightvolume.glsl's four vec4
+layout(location = 18) uniform vec4 lightCamera;
+layout(location = 19) uniform vec4 lightFrac;
+layout(location = 20) uniform vec4 lightSize;
+layout(location = 21) uniform vec4 lightMode;
+//Clean LightingUniforms: rgb ColourMath.sunLight, w the light-colour strength; rgb ColourMath.SKY_SHADE, w the sun's weight (day x sky exposure)
+layout(location = 22) uniform vec4 lightSun;
+layout(location = 23) uniform vec4 lightShade;
+//Clean HeldLightSystem.writeCopy: xyz the held grid's corner minus the light volume's camera block, w 1 when on
+layout(location = 24) uniform vec4 heldOrigin;
+layout(location = 25) uniform vec4 atmosphereFog;
+layout(location = 26) uniform vec4 vanillaSky;
+layout(location = 27) uniform vec4 vanillaFog;
+layout(location = 28) uniform vec4 starGate;
+//W4 (final fix R1, R2): x the look weight (the sun-shading setting / 100), y 1 with the camera inside water, z the overcast share and
+// w the atmosphere's mode as if it were drawn (the exposures follow them also when W4 draws nothing: NONE)
+layout(location = 29) uniform vec4 lookParams;
+//2026-10-21: the border fog (AtmosphereUniforms.BORDER): x where it starts, y where it is full (horizontal blocks), z 1 when on (no LODs)
+layout(location = 30) uniform vec4 borderFog;
+//2026-10-28, clean LightingUniforms: rgb ColourMath.BLOCK_LIGHT, w the block light colour setting; rgb ColourMath.MOON_LIGHT, w its
+// strength on the sky-lit light (the light colour setting x the night)
+layout(location = 31) uniform vec4 blockLightColour;
+layout(location = 32) uniform vec4 moonLightColour;
+//2026-10-28, clean LightingUniforms: x the block glow, y the ore glow settings
+layout(location = 33) uniform vec4 glowParams;
+//2026-10-31: the held light: the eye this frame relative to the light volume's camera block corner, w the held level (HeldLightSystem)
+layout(location = 34) uniform vec4 heldEye;
+//2026-11-09 (session 2b), UnderwaterUniforms: x the water's surface above the camera's eye (blocks; 0 with no open surface above or the
+// camera not in water), y the underwater visibility setting (ratio; 0: no water of the composite's own), z the ripple strength, w the
+// ripple density (settings, ratios)
+layout(location = 35) uniform vec4 underwaterParams;
+//RippleMath.offsets (the reflection's slots 11, 12)
+layout(location = 36) uniform vec4 underwaterRippleA;
+layout(location = 37) uniform vec4 underwaterRippleB;
+//rgb the daylight entering the water at the surface (scene units), w 1 when the depth before the translucent terrain is this frame's
+layout(location = 38) uniform vec4 underwaterLight;
+//W4's struct Atmosphere of the air above the water (ATMOSPHERE_SKY as if the camera were in the open air; NONE without sky light)
+layout(location = 39) uniform vec4 airSun;
+layout(location = 40) uniform vec4 airSunLight;
+layout(location = 41) uniform vec4 airMoonLight;
+layout(location = 42) uniform vec4 airDepth;
+layout(location = 43) uniform vec4 airAmbient;
+layout(location = 44) uniform vec4 airGlow;
+layout(location = 45) uniform vec4 airFog;
+//2026-11-09 (session 5), CelestialUniforms: the discs' shape (water.glsl: x the shape, y the moon phase) and the aurora's parameters
+// (aurora.glsl: x strength, y time, z 1 in the End, w the frame's jitter phase)
+layout(location = 46) uniform vec4 celestial;
+layout(location = 47) uniform vec4 auroraParams;
+//2026-11-10 (session 8, the colour pickers: ShaderColours): the struct Atmosphere's colour tints (AtmosphereUniforms.COPY_SLOTS' last three),
+// the air's (UnderwaterUniforms.AIR_SLOTS' last three), the aurora's three colour tints and deep water's body colour tint
+// (CelestialUniforms). rgb the picked colour over its default (linear), exactly 1 at the default; w 0. Read only by postSceneCopy.TINTED
+// (ATMOSPHERE_TINTS, VisualsPrograms), which VkPostProcess runs while such a colour is picked: the tint arithmetic (the haze's per pixel)
+// cost about 0.2 ms at 1440p even at the defaults
+layout(location = 48) uniform vec4 atmosphereFogTint;
+layout(location = 49) uniform vec4 atmosphereOvercastTint;
+layout(location = 50) uniform vec4 atmosphereMoonTint;
+layout(location = 51) uniform vec4 airFogTint;
+layout(location = 52) uniform vec4 airOvercastTint;
+layout(location = 53) uniform vec4 airMoonTint;
+layout(location = 54) uniform vec4 auroraTintLow;
+layout(location = 55) uniform vec4 auroraTintMid;
+layout(location = 56) uniform vec4 auroraTintTop;
+layout(location = 57) uniform vec4 waterTint;
+//2026-11-10 (session 9, PBR), PbrUniforms: x the wetness (the rain at the camera, eased), y 1 with the PBR reflections on; read only by
+// the .PBR builds
+layout(location = 58) uniform vec4 pbrParams;
+//Session 8 follow-up (CelestialUniforms.COPY_GLOW_TINT): rgb the picked torch light colour's tint on the light sources' glow (their bright
+// texels and LabPBR emission), exactly 1 at its default, w 0; read only by postSceneCopy.TINTED, like the tints above
+layout(location = 59) uniform vec4 glowTint;
+//2026-11-11 (session 12): CelestialUniforms' STAR_TINT, the picked star colour's tint on vanilla's stars (water.glsl vanillaStarTint),
+// exactly 1 at its default; rgb read only by postSceneCopy.TINTED. 2026-12-12: w the vanilla moon's mask (MoonArt; 0: the default size)
+layout(location = 60) uniform vec4 starTint;
+//2026-11-12 (session 14 follow-up): x 1 while the far clouds come from the half-size image (.SKY_HALF ran), y 1 while the aurora does;
+// 2026-11-25: z 1 while skyHalfHistory holds the last frame's clouds, w 1 while auroraFootprintMap was written this frame
+layout(location = 61) uniform vec4 halfParams;
+//2026-11-25: a world direction to the last frame's clip space (its projection times its view's rotation; skyHalfHistory's texels)
+layout(location = 84) uniform mat4 cloudPrevClip;
+//2026-11-13 (session 19), DimensionUniforms: x the End's galaxy strength (galaxy.glsl; 0 elsewhere), y the Nether's heat haze strength
+// (heat.glsl; 0 elsewhere), z the camera's world y, w the time in seconds (wrapped at HEAT_TIME_WRAP)
+layout(location = 62) uniform vec4 dimensionParams;
+//2026-11-13 (session 19), PortalLights: up to four boxes of nether portal blocks near the camera (portal.glsl): per box its low corner
+// relative to the camera (w 1 when there) and its high corner (w the portal glow strength)
+layout(location = 63) uniform vec4 portalLo0;
+layout(location = 64) uniform vec4 portalHi0;
+layout(location = 65) uniform vec4 portalLo1;
+layout(location = 66) uniform vec4 portalHi1;
+layout(location = 67) uniform vec4 portalLo2;
+layout(location = 68) uniform vec4 portalHi2;
+layout(location = 69) uniform vec4 portalLo3;
+layout(location = 70) uniform vec4 portalHi3;
+//2026-11-13 (session 20, CausticMath): x the caustics' strength (0 = off), y the clock (seconds, wrapped at CAUSTIC_TIME_PERIOD), zw the
+// camera's x, z wrapped at CAUSTIC_PERIOD
+layout(location = 71) uniform vec4 causticParams;
+//2026-11-13 (session 20, WetGroundMath): x the wet ground's strength (0 = off), zw the camera's x, z wrapped at WET_PUDDLE_PERIOD
+layout(location = 72) uniform vec4 wetParams;
+//2026-11-15 (session 25, FootprintMath): footprint.glsl's footParams (x the depth strength, 0 = off; y now's time step; z the camera's y)
+// and footCamera (xy the camera's world texel, zw within it)
+layout(location = 73) uniform vec4 footParams;
+layout(location = 74) uniform vec4 footCamera;
+//2026-11-16 (WetClimateMap): wetclimate.glsl's wetClimate (xy the camera's x, z wrapped, z 1 with the map, w the rain at the camera)
+layout(location = 75) uniform vec4 wetClimate;
+//2026-11-16 (session 12 follow-up): AnimeStarMath's slot, the anime star type (animestars.glsl): x brightness (0: off), y count, z size,
+// w 1 once its band's map is bound at galaxyMap (the End's galaxy map there in the End)
+layout(location = 76) uniform vec4 animeStarParams;
+//2026-11-21: SkyEventMath's slot, the night sky's events (skyevents.glsl, Experimental > Sky): x the stars' twinkle (0: off), y meteors a
+// minute (0: off), z the time in seconds, w the meteors' brightness
+layout(location = 77) uniform vec4 skyEvents;
+//2026-11-22: SkyEventMath's meteor slots (skyevents.glsl, Experimental > Sky): meteorShape x the bend's curvature (0: straight), y the
+// life's factor; meteorEase the speed's cubic bezier (x1, y1, x2, y2)
+layout(location = 78) uniform vec4 meteorShape;
+layout(location = 79) uniform vec4 meteorEase;
+//2026-11-23, DimensionUniforms: x the End's sky style (endsky.glsl END_SKY_SPACE,
+// END_SKY_ANIME; 0 outside the End or for vanilla's sky); 2026-11-24: yz the camera's world xz from the light pillar's axis, w the
+// pillar (DimensionUniforms.pillar: its column's top, world y, in the whole part and how far below it its light starts in 1024ths;
+// PILLAR_OFF, below -1e8: no pillar)
+layout(location = 81) uniform vec4 endSkyParams;
+//2026-11-24, DimensionUniforms END_LIGHT: x the pillar's fade-in (0 to 1), y the End star's shadows' strength (0: none), z the portals'
+// look (portallook.glsl PORTAL_LOOK_*; 0: vanilla's)
+layout(location = 82) uniform vec4 endLightParams;
+//2026-11-24, LightingUniforms CAVE: rgb the cave light colour's tint (1: none), w the light reach (1: vanilla's; palettelight.glsl)
+layout(location = 83) uniform vec4 caveLight;
+//2026-12-13, EndBiomeTint: xyz the End biome's fog colour around the camera (display sRGB 0..1), w the share of such biomes around
+// it (0 among vanilla's End biomes and outside the End: the End sky as before; endsky.glsl endBiomeHue)
+layout(location = 88) uniform vec4 endBiomeParams;
+
+//Session 8 follow-up: a light source's glow in the colour of the light it casts (glowTint; the plain builds leave it)
+vec3 tintedGlow(vec3 glow) {
+#ifdef ATMOSPHERE_TINTS
+    return glow*glowTint.rgb;
+#else
+    return glow;
+#endif
+}
+
+#import <vulkanmod:visuals/util/depthutils.glsl>
+#import <vulkanmod:visuals/post/viewpos.glsl>
+#import <vulkanmod:visuals/post/lightvolume.glsl>
+#import <vulkanmod:visuals/post/clouds.glsl>
+#import <vulkanmod:visuals/post/lighting.glsl>
+//Session 15: water.glsl reads the moon's face at a pixel's footprint, the tangent of one pixel's angle at the screen's centre
+#define MOON_FACE_PIXEL (2.0*abs(invVanillaProj[1][1])/float(imageSize(sceneOut).y))
+#import <vulkanmod:visuals/post/water.glsl>
+#import <vulkanmod:visuals/post/sunopen.glsl>
+//2026-11-25: the march reads the footprint's noise from auroraFootprintMap while it was written this frame
+#define AURORA_FOOTPRINT_MAP
+#define AURORA_FOOTPRINT_MAP_ON (halfParams.w > 0.5)
+#import <vulkanmod:visuals/post/aurora.glsl>
+#import <vulkanmod:visuals/post/galaxy.glsl>
+#import <vulkanmod:visuals/post/endsky.glsl>
+#import <vulkanmod:visuals/post/animestars.glsl>
+#import <vulkanmod:visuals/post/skyevents.glsl>
+#import <vulkanmod:visuals/post/heat.glsl>
+#import <vulkanmod:visuals/post/portal.glsl>
+#import <vulkanmod:visuals/post/portallook.glsl>
+#import <vulkanmod:visuals/post/palettelight.glsl>
+#import <vulkanmod:visuals/post/netherlook.glsl>
+#import <vulkanmod:visuals/post/underwater.glsl>
+#import <vulkanmod:visuals/post/caustics.glsl>
+#import <vulkanmod:visuals/post/wetground.glsl>
+#import <vulkanmod:visuals/post/footprint.glsl>
+#import <vulkanmod:visuals/post/snowglow.glsl>
+#import <vulkanmod:visuals/post/wetclimate.glsl>
+#import <vulkanmod:visuals/post/blockreflect.glsl>
+#import <vulkanmod:visuals/post/ao.glsl>
+#import <vulkanmod:visuals/post/pbr.glsl>
+
+//Session 19: the portal light's share of the block light at level block at world (camera-relative), the largest of the boxes', with that
+// box's glow strength (portal.glsl portalShare); 0 without a box. 2026-11-24: face the point on the surface's box face (xy: blocks across
+// and up from its corner, zw: the face's size; portallook.glsl)
+float portalShareAt(vec3 world, float block, out float strength, out float surface, out vec4 face) {
+    strength = 0.0;
+    surface = 0.0;
+    face = vec4(0.0);
+    float best = 0.0;
+    vec4 lo[4] = vec4[4](portalLo0, portalLo1, portalLo2, portalLo3);
+    vec4 hi[4] = vec4[4](portalHi0, portalHi1, portalHi2, portalHi3);
+    for (int i = 0; i < 4; i++) {
+        if (lo[i].w < 0.5) {
+            break;
+        }
+        float d = portalDistance(world, lo[i].xyz, hi[i].xyz);
+        if (d < PORTAL_SURFACE) {
+            surface = portalGlowGain(world - lo[i].xyz, dimensionParams.w, hi[i].w);
+            vec3 local = world - lo[i].xyz;
+            vec3 extent = hi[i].xyz - lo[i].xyz;
+            face = extent.x >= extent.z ? vec4(local.x, local.y, extent.x, extent.y) : vec4(local.z, local.y, extent.z, extent.y);
+        }
+        float s = portalShare(world, block, lo[i].xyz, hi[i].xyz);
+        if (s > best) {
+            best = s;
+            strength = hi[i].w;
+        }
+    }
+    return best;
+}
+
+//2026-11-09 (session 5): the aurora along a sky direction dir at pixel p (aurora.glsl, AURORA_STEPS samples from a per-pixel jitter
+// that turns by the frame's phase with TAA); nothing evaluated without one (auroraParams.x 0: day, rain, off, the Nether)
+vec3 auroraSky(vec3 dir, ivec2 p) {
+    if (!(auroraParams.x > 0.0)) {
+        return vec3(0.0);
+    }
+#ifdef ATMOSPHERE_TINTS
+    return aurora(dir, auroraParams, auroraTintLow.rgb, auroraTintMid.rgb, auroraTintTop.rgb, AURORA_STEPS,
+            fract(interleavedGradientNoise(vec2(p)) + auroraParams.w));
+#else
+    return aurora(dir, auroraParams, vec3(1.0), vec3(1.0), vec3(1.0), AURORA_STEPS, fract(interleavedGradientNoise(vec2(p)) + auroraParams.w));
+#endif
+}
+
+//Vanilla's directional face shade in a dimension with sky light (ClientLevel.getShade: display values the terrain colour was multiplied
+// with). W5's sun facing replaces it on the sky-lit light: it is divided out there, FACE_UNSHADE of it at full sun weight
+const float FACE_SHADE_DOWN = 0.5;
+const float FACE_SHADE_UP = 1.0;
+const float FACE_SHADE_NORTH_SOUTH = 0.8;
+const float FACE_SHADE_WEST_EAST = 0.6;
+const float FACE_UNSHADE = 1.0;
+//The share of vanilla's face shade baked into Distant Horizons' LOD colours (1: as vanilla's terrain)
+const float LOD_FACE_SHADE_SHARE = 1.0;
+//B14: separate exposures. By day a camera without sky light (underground) sees sky-lit surfaces at UNDERGROUND_SKY_EXPOSURE (they do not
+// jump brighter than the shade outside when the sun shading lets go); by day block light is seen at DAY_BLOCK_EXPOSURE wherever the camera
+// is. The night's sky light takes NIGHT_SKY_EXPOSURE (tuning round 3, below). 2026-11-08: 1, block light as bright by day as by night (tuning round 1 had 0.6 from refs/S8, a closed
+// room at noon; skyLitShare already gives block light only what it adds to the sky's under the open sky)
+const float UNDERGROUND_SKY_EXPOSURE = 0.7;
+const float DAY_BLOCK_EXPOSURE = 1.0;
+//Tuning round 1: dimensions without sky light (Nether, End: slot 29 .w NO_SKY) are seen at this exposure (refs/S9 is about 1.6, refs/S10
+// about 1.9 of vanilla's light); light sources keep their brightness
+const float NO_SKY_EXPOSURE = 1.7;
+//Tuning round 2: with the camera under water the whole view is seen at UNDERWATER_EXPOSURE (refs/S5 is about 1.8, its darkest quarter
+// 2.4 of vanilla's light). Final fix R2: under water is the camera's fluid (slot 29 .y: swamp and mangrove water too; lava, powder snow
+// and a modded blue fog are not). 2026-11-09 (session 2b): 2 -> 1.3, on what the view shows only (the water's own colour and Snell's
+// window take none): 2 lifted vanilla's fogged image; through the composite's water it lifted kelp and the floor to the water's own
+// brightness, so they hardly stood out (Complementary Reimagined's are dark silhouettes), and a floor seen from just above the surface
+// (no exposure) jumped brighter once the camera dipped under
+const float UNDERWATER_EXPOSURE = 1.3;
+//B3: vanilla's cloud layer (cloudShape x, y while the far clouds are off) widened by this many blocks plus a share of the distance
+// (also for a flat layer of thickness 0, vanilla's fast clouds)
+const float VANILLA_CLOUD_MARGIN = 0.5;
+const float VANILLA_CLOUD_MARGIN_SHARE = 0.01;
+//B3: the sky light a cell must hold to count as cloud air (clouds sit in open air)
+const int VANILLA_CLOUD_SKY = 15;
+//The held light's grid (HeldLight.SIDE) and how far it may lift a colour (HeldLight.MAX_GAIN)
+const int HELD_GRID_SIDE = 31;
+const float HELD_MAX_GAIN = 256.0;
+//2026-10-31: the held light loses HELD_FALLOFF levels per block of its way, as a placed
+// torch's does (tuning rounds 1-3 had 1.7, to light only the surfaces near the hand). The grid's ways are in 1/HELD_DIST_STEPS blocks,
+// HELD_UNREACHED where the light does not reach (HeldLight)
+const float HELD_FALLOFF = 1.0;
+const float HELD_DIST_STEPS = 8.0;
+//The share of the grid's way counted: its 26-neighbour steps overestimate a straight way by up to about an eighth, which in open air
+// would win over the straight line and bring the blocky way back
+const float HELD_WAY_SHARE = 0.88;
+const int HELD_UNREACHED = 255;
+//2026-10-30: how far in front of a face its held light layer is read (SceneCompositeMath.HELD_FRONT_STEP): under half a block, so a
+// face half a block into its cell (a slab's) stays on its own cell instead of a boundary where depth noise flipped it with the view
+const float HELD_FRONT_STEP = 0.34375;
+//Tuning round 3: the sky-lit light's weather and night exposures. Under an overcast day sky (W4's overcast share, Atmosphere.sunLight.w,
+// 0.8 in full rain (slot 29 .z), times the day seen from under the open sky: slot 11 .w) it rises toward OVERCAST_EXPOSURE (refs/S4 lights rainy
+// terrain about 3x vanilla: 1 + (3.6 - 1) x 0.8 = 3.1); at night (1 - slot 11 .z) it falls to NIGHT_SKY_EXPOSURE (refs/S3: the moonlit
+// terrain was 1.34x; 2026-10-28: 0.7 left the moonlit terrain 0.77x Complementary Reimagined's, 0.85). Block light is not touched; without
+// sky (slot 29 .w not ATMOSPHERE_SKY) and underground both are 1. 2026-10-28 (DeceasedCraft: rain and thunder too bright, the snow
+// glaring, next to Oculus + Complementary Reimagined whose rainy street was 0.85x its clear one, ours 1.03x; 2.2 still 0.93x): 1.8, full
+// rain 1.64x
+const float OVERCAST_EXPOSURE = 1.8;
+const float NIGHT_SKY_EXPOSURE = 0.85;
+//Tuning round 3 (refs/S13): with the camera inside vanilla's cloud layer (cloudShape x below CLOUD_CAMERA_MARGIN and its top above
+// -CLOUD_CAMERA_MARGIN) the far clouds start FAR_CLOUD_NEAR blocks out: the march from inside a cloud cell veiled every surface (a ray down
+// crosses the cell around the camera), which vanilla does not show
+const float FAR_CLOUD_NEAR = 16.0;
+const float CLOUD_CAMERA_MARGIN = 1.0;
+//2026-10-28: the block-lit light takes the
+// warm colour at its own luminance (vanilla's lightmap is near white beside a torch) and falls off faster from the source, its
+// luminance times (its block level's luminance / the full level's)^(BLOCK_LIGHT_FALLOFF x strength); per channel it is never lifted
+// more than BLOCK_LIGHT_GAIN_MAX times. The falloff is measured from BLOCK_LIGHT_KNEE of the full level's luminance (about level 13 on
+// vanilla's curve), so the light right at the source is lifted, up to (1/BLOCK_LIGHT_KNEE)^BLOCK_LIGHT_FALLOFF at full
+const float BLOCK_LIGHT_FALLOFF = 1.0;
+const float BLOCK_LIGHT_KNEE = 0.62;
+const float BLOCK_LIGHT_GAIN_MAX = 16.0;
+//2026-10-28: a light source's texel is multiplied by up to
+// 1 + LIGHT_GLOW_GAIN x the block glow where its brightest channel (display) passes LIGHT_GLOW_LOW..LIGHT_GLOW_HIGH, so lava, magma's
+// cracks and glowstone reach the tone curve's shoulder (yellower) and the bloom. An ore's specks add ORE_GLOW_LEVEL of their
+// full-bright colour (the face's vanilla shade divided out, so every face glows alike) x the ore glow, whatever light reaches them.
+// A speck is told from its host stone by the ore's own pixels about ORE_HOST_BLOCKS of a block around it (eight, the median of
+// their vanilla colours: they share the light and the face shade): ORE_CONTRAST_LOW..HIGH times as bright (quartz in netherrack),
+// or ORE_SAT_LOW..HIGH more saturated (iron, copper, gold, redstone, lapis in stone). 2026-10-28 (in game: white outlines around
+// coal, redstone and nether gold, iron dark, copper and lower faces dull): the median, not the darkest, so stone beside a dark
+// speck is no speck; saturation, not chroma, which the face shade scales
+const float LIGHT_GLOW_GAIN = 3.0;
+const float LIGHT_GLOW_LOW = 0.3;
+const float LIGHT_GLOW_HIGH = 0.8;
+//A light-emitting fluid (lava) glows this many times the block glow: one broad bright surface, it stayed orange at the block's gain
+const float FLUID_GLOW_SCALE = 2.0;
+//2026-11-08: only a light source's bright texels are
+// light, by the brightest channel of the texel's own colour (its albedo with vanilla's face shade divided out) from LIGHT_SOURCE_LOW (none)
+// to LIGHT_SOURCE_HIGH (all, smoothstep); the rest is lit as any block. Vanilla's furnace, smoker and blast furnace stone, the campfire's
+// bark and the lantern's frame reach 0.77, their fire 0.76..1. A light-emitting fluid (lava) is light all over
+const float LIGHT_SOURCE_LOW = 0.78;
+const float LIGHT_SOURCE_HIGH = 0.92;
+const float ORE_GLOW_LEVEL = 0.8;
+const float ORE_CONTRAST_LOW = 2.0;
+const float ORE_CONTRAST_HIGH = 3.0;
+const float ORE_SAT_LOW = 0.15;
+const float ORE_SAT_HIGH = 0.3;
+//2026-10-28 (in game, close: iron's grey rims and redstone's pink highlights went white): the brightness rule only where the host is
+// coloured (netherrack, its median saturation ORE_HOST_SAT_LOW..HIGH); in grey stone and deepslate a speck is told by its colour
+const float ORE_HOST_SAT_LOW = 0.2;
+const float ORE_HOST_SAT_HIGH = 0.4;
+const float ORE_HOST_MIN = 0.02;
+//A pixel whose brightest channel (display) is below this is too dark to tell (a few 8-bit steps): no speck
+const float ORE_VALUE_MIN = 0.03;
+const float ORE_HOST_BLOCKS = 0.3;
+const float ORE_HOST_STEP_MAX = 16.0;
+//The face shade divided out is never taken below this
+const float ORE_SHADE_MIN = 0.2;
+//Without the albedo an ore's colour is vanilla's over vanilla's lightmap, only where the lightmap (display, brightest channel) is at
+// least this: in the dark vanilla's colour is a few 8-bit steps and tells no speck from its host
+const float ORE_LIGHTMAP_MIN = 0.15;
+//Below this a lightmap difference counts as no light (the sky/block split)
+const float LIGHT_SPLIT_MIN = 0.00001;
+//skyLitShare: a channel's own sky/block split counts from LOW (linear light above the floor, a few 8-bit steps of a dim lightmap) and
+// fully from HIGH; below, the split of the light's luminance
+const float SHARE_CHANNEL_LOW = 0.01;
+const float SHARE_CHANNEL_HIGH = 0.06;
+//B18: the light debug views (lightMode.x; 4 is W6's reflective view)
+const int DEBUG_SKY_VIEW = 1;
+const int DEBUG_BLOCK_VIEW = 2;
+const int DEBUG_SHARE_VIEW = 3;
+//2026-10-23: where each pixel's light came from: green the terrain light, blue the light volume, yellow the LOD pass, the unknown colour
+const int DEBUG_SOURCE_VIEW = 5;
+//The debug views' colour where the light is not known
+const float DEBUG_UNKNOWN_RED = 0.25;
+const float DEBUG_UNKNOWN_GREEN = 0.0;
+const float DEBUG_UNKNOWN_BLUE = 0.25;
+
+//Vanilla's lightmap (block light along u, sky light along v, display values) at fractional levels, in scene units
+vec3 lightmapLinear(float block, float sky) {
+    vec2 l = clamp(vec2(block, sky), 0.0, 15.0);
+    return vanillaToScene(texture(lightmapTex, (l + 0.5)/16.0).rgb);
+}
+
+//2026-11-08: vanilla's face shade (display values, ClientLevel.getShade) of a world normal. 2026-11-19: each axis's shade weighted by the normal's squared
+// component along it (as Forge weights a rotated quad's diffuse light), so a mob's face turning off its axis keeps the
+// divided-out shade it had there and loses it smoothly; until then only a normal within acos(0.999) of an axis had one, anything else 1.
+// 1 for no normal (plants, clouds: vec3(0.0))
+float faceShadeDisplay(vec3 n) {
+    vec3 q = n*n;
+    return 1.0 + q.x*(FACE_SHADE_WEST_EAST - 1.0) + q.z*(FACE_SHADE_NORTH_SOUTH - 1.0) + q.y*((n.y > 0.0 ? FACE_SHADE_UP : FACE_SHADE_DOWN) - 1.0);
+}
+
+//The baked face shade (linear) for a world normal (faceShadeDisplay)
+float bakedShade(vec3 n) {
+    return displayToLinear(faceShadeDisplay(n));
+}
+
+//The factor that takes the face shade back out of the sky-lit light, by the sun weight (1 at weight 0)
+float faceUnshade(float shade, float sunWeight) {
+    return mix(1.0, 1.0/max(shade, 0.01), clamp(sunWeight, 0.0, 1.0)*FACE_UNSHADE);
+}
+
+//The sky-lit share of the light per channel: the lightmap's sky-only part against its combined colour (each above the dark floor), so
+// block light only takes what it adds to the sky's (2026-10-22: a torch in daylight, where vanilla's lightmap is already full, took half
+// the light to the lower day block exposure and darkened the sunlit ground)
+// 2026-12-06: a channel
+// only a few of the 8-bit lightmap's steps above the floor splits by its rounding, red into all sky and green into all block, and the
+// sky-lit share's moon shade then dimmed some channels only, in a hue that changed with vanilla's lightmap flicker every frame. Such a
+// channel takes the luminance split, fully below SHARE_CHANNEL_LOW, its own from SHARE_CHANNEL_HIGH up
+vec3 skyLitShare(vec3 skyOnly, vec3 lightAll, vec3 dark) {
+    vec3 s = max(skyOnly - dark, vec3(0.0));
+    vec3 total = max(lightAll - dark, s);
+    vec3 own = mix(vec3(0.0), s/max(total, vec3(LIGHT_SPLIT_MIN)), greaterThan(total, vec3(LIGHT_SPLIT_MIN)));
+    float grey = luminance(total) > LIGHT_SPLIT_MIN ? luminance(s)/luminance(total) : 0.0;
+    return mix(vec3(grey), own, smoothstep(vec3(SHARE_CHANNEL_LOW), vec3(SHARE_CHANNEL_HIGH), total));
+}
+
+//B15: the colour of the sky-lit light at luminance 1 (both colours are): the shade colour where only the sky reaches, the sun's colour
+// where the sun does (W5's sunShare 0..1), mixed in by strength (light colour setting x the sun's weight; 0: white)
+vec3 lightTint(float share, float strength, vec3 sunColour, vec3 shadeColour) {
+    vec3 blend = mix(shadeColour, sunColour, clamp(share, 0.0, 1.0));
+    return mix(vec3(1.0), blend, clamp(strength, 0.0, 1.0));
+}
+
+//2026-10-28: the moonlight's colour on the sky-lit light (slot 32: 0 strength by day; luminance 1, it moves the hue)
+vec3 moonTint(vec4 moon) {
+    return mix(vec3(1.0), moon.rgb, clamp(moon.w, 0.0, 1.0));
+}
+
+//2026-10-28: the factor per channel on the block-lit light blockLit (lightAll x its block-lit share): its colour moved toward warm (slot
+// 31) at its luminance and its falloff steepened, by strength (0: 1). blockOnly and full are the lightmap at the block level alone and at
+// level 15, dark the no-light floor. The colour and falloff take only the light above blockFloor (the floor's block-lit share): with no
+// sky light all of a dimension's ambient light is block-lit, and the nether's went black (2026-10-28 nether shots)
+vec3 blockLightFactor(vec3 blockLit, vec3 blockFloor, vec3 blockOnly, vec3 full, vec3 dark, vec3 warm, float strength) {
+    float s = clamp(strength, 0.0, 1.0);
+    vec3 above = max(blockLit - blockFloor, vec3(0.0));
+    float l = luminance(above);
+    if (s <= 0.0 || l <= LIGHT_SPLIT_MIN) {
+        return vec3(1.0);
+    }
+    float level = clamp(luminance(max(blockOnly - dark, vec3(0.0)))/max(luminance(full - dark), LIGHT_SPLIT_MIN), 0.0, 1.0);
+    vec3 target = blockLit - above + mix(above, l*warm, s)*pow(level/BLOCK_LIGHT_KNEE, BLOCK_LIGHT_FALLOFF*s);
+    return min(target/max(blockLit, vec3(LIGHT_SPLIT_MIN)), vec3(BLOCK_LIGHT_GAIN_MAX));
+}
+
+//2026-10-28: a light source's gain on its texel colour (display values) at the block glow strength
+float lightGlow(vec3 colour, float strength) {
+    return 1.0 + LIGHT_GLOW_GAIN*max(strength, 0.0)*smoothstep(LIGHT_GLOW_LOW, LIGHT_GLOW_HIGH, max(colour.r, max(colour.g, colour.b)));
+}
+
+//2026-11-08: the share of a light source's texel that is light (0: lit as any block, 1: its glow alone). base: the texel's colour before the
+// lightmap (display values, vanilla's face shade in it), n: the world normal of its face
+float lightSourceShare(vec3 base, vec3 n) {
+    return smoothstep(LIGHT_SOURCE_LOW, LIGHT_SOURCE_HIGH, max(base.r, max(base.g, base.b))/faceShadeDisplay(n));
+}
+
+//2026-10-28: a colour's saturation (display values), 0 grey .. 1 a pure hue; the face shade and the light's brightness leave it
+float saturation(vec3 c) {
+    float m = max(c.r, max(c.g, c.b));
+    return m > 0.0 ? (m - min(c.r, min(c.g, c.b)))/m : 0.0;
+}
+
+//2026-10-28: the lower median of the first n values
+float lowerMedian(float v[8], int n) {
+    int k = (n - 1)/2;
+    float best = v[0];
+    for (int i = 0; i < n; i++) {
+        int below = 0;
+        int same = 0;
+        for (int j = 0; j < n; j++) {
+            below += v[j] < v[i] ? 1 : 0;
+            same += v[j] == v[i] ? 1 : 0;
+        }
+        if (below <= k && below + same > k) {
+            best = v[i];
+        }
+    }
+    return best;
+}
+
+//2026-10-28: how much an ore pixel with vanilla colour own is a speck, against the ore's own pixels stride around it (straight and
+// diagonal; none: no speck)
+float oreSpeckAt(ivec2 p, ivec2 size, vec3 own, int stride) {
+    if (max(own.r, max(own.g, own.b)) < ORE_VALUE_MIN) {
+        return 0.0;
+    }
+    float lums[8];
+    float sats[8];
+    int n = 0;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            if (i == 0 && j == 0) {
+                continue;
+            }
+            vec4 c = texelFetch(mainColour, clamp(p + stride*ivec2(i, j), ivec2(0), size - 1), 0);
+            if (alphaCode(c.a) == ORE_ALPHA_CODE) {
+                lums[n] = luminance(c.rgb);
+                sats[n] = saturation(c.rgb);
+                n++;
+            }
+        }
+    }
+    if (n == 0) {
+        return 0.0;
+    }
+    float contrast = luminance(own)/max(lowerMedian(lums, n), ORE_HOST_MIN);
+    float hostSat = lowerMedian(sats, n);
+    float satDiff = saturation(own) - hostSat;
+    return max(smoothstep(ORE_CONTRAST_LOW, ORE_CONTRAST_HIGH, contrast)*smoothstep(ORE_HOST_SAT_LOW, ORE_HOST_SAT_HIGH, hostSat),
+            smoothstep(ORE_SAT_LOW, ORE_SAT_HIGH, satDiff));
+}
+
+//2026-10-28: the pixels ORE_HOST_BLOCKS of a block covers at view distance dist (vanilla's projection), 1..ORE_HOST_STEP_MAX
+int oreHostStep(ivec2 size, float dist) {
+    float pixelsPerBlock = 0.5*float(size.y)/max(abs(invVanillaProj[1][1])*dist, 0.0001);
+    return int(clamp(ORE_HOST_BLOCKS*pixelsPerBlock, 1.0, ORE_HOST_STEP_MAX) + 0.5);
+}
+
+//2026-10-28: the light an ore texel adds (scene units) at the ore glow strength: its colour (display) with the face's vanilla shade
+// (bakedShade, linear) divided out, never above white
+vec3 oreGlow(vec3 base, float speck, float shade, float strength) {
+    vec3 full = min(vanillaToScene(base)/max(shade, ORE_SHADE_MIN), vanillaToScene(vec3(1.0)));
+    return full*ORE_GLOW_LEVEL*speck*max(strength, 0.0);
+}
+
+//Final fix R1: the look weight every added exposure is blended toward 1 by (W4's slot 29 .x)
+float lookWeight() {
+    return clamp(lookParams.x, 0.0, 1.0);
+}
+
+//An exposure as applied: mix(1, e, look)
+float looked(float e, float look) {
+    return mix(1.0, e, clamp(look, 0.0, 1.0));
+}
+
+//B14: the sky-lit light's exposure from the sun-up factor and that times the camera's sky exposure (slot 11 z, w)
+float skyExposure(float sunUp, float sunUpExposed, float look) {
+    return 1.0 - clamp(sunUp - sunUpExposed, 0.0, 1.0)*(1.0 - looked(UNDERGROUND_SKY_EXPOSURE, look));
+}
+
+//Tuning round 3: the sky-lit light's weather (overcast day) and night exposure; overcast the overcast share (slot 29 .z)
+float skyWeatherExposure(float overcast, float sunUp, float sunUpExposed, float look) {
+    float o = clamp(overcast, 0.0, 1.0)*clamp(sunUpExposed, 0.0, 1.0);
+    return mix(1.0, looked(OVERCAST_EXPOSURE, look), o)*mix(1.0, looked(NIGHT_SKY_EXPOSURE, look), 1.0 - clamp(sunUp, 0.0, 1.0));
+}
+
+//Where the far clouds start along a view: FAR_CLOUD_NEAR with the camera inside vanilla's cloud layer, else at the camera
+float farCloudNear() {
+    return cloudShape.x < CLOUD_CAMERA_MARGIN && cloudShape.x + cloudShape.y > -CLOUD_CAMERA_MARGIN ? FAR_CLOUD_NEAR : 0.0;
+}
+
+//B14: the block light's exposure from the sun-up factor (slot 11 z)
+float blockExposure(float sunUp, float look) {
+    return 1.0 - clamp(sunUp, 0.0, 1.0)*(1.0 - looked(DAY_BLOCK_EXPOSURE, look));
+}
+
+//The view's exposure with the camera inside water (slot 29 .y, the camera's fluid), else 1
+float underwaterExposure() {
+    return lookParams.y > 0.5 ? looked(UNDERWATER_EXPOSURE, lookWeight()) : 1.0;
+}
+
+//2026-11-09 (session 2b): the camera is inside water (slot 29 .y) and the composite draws the water (slot 35 .y above 0: fog strength
+// above 0; at 0 the view is as vanilla's water fog leaves it)
+bool cameraUnderwater() {
+    return lookParams.y > 0.5 && underwaterParams.y > 0.0;
+}
+
+//2026-11-09 (fix session after 2b): the pixel a direction from the camera (world) lands on, and how much a lookup there counts
+// (underwaterEdgeFade: 0 off the screen or behind the camera)
+ivec2 underwaterPixelOf(vec3 worldDir, ivec2 size, out float fade) {
+    vec2 uv = underwaterScreenOf(transpose(mat3(invView))*worldDir, invVanillaProj[0][0], invVanillaProj[1][1]);
+    fade = underwaterEdgeFade(uv);
+    return clamp(ivec2(floor(vec2(uv.x, 1.0 - uv.y)*vec2(size))), ivec2(0), size - 1);
+}
+
+//Where the depth before the translucent terrain (binding 17) puts pixel q, camera-relative (world, blocks), when it lies on the asked
+// side of the water's surface above (above: behind the surface, within UNDERWATER_LAND_MAX past it; else under the water, in front
+// of the surface); false for the sky, the other side, or no copy this frame
+bool underwaterSideAt(ivec2 q, ivec2 size, bool above, out vec3 at) {
+    at = vec3(0.0);
+    if (underwaterLight.w < 0.5) {
+        return false;
+    }
+    float depth = texelFetch(beforeTranslucent, q, 0).r;
+    if (depth == FAR) {
+        return false;
+    }
+    at = mat3(invView)*viewPosition(invVanillaProj, pixelUvGl(q, size), depth);
+    float dist = length(at);
+    vec3 dirQ = at/max(dist, 1e-6);
+    float tq = underwaterSurfaceDistance(underwaterParams.x, dirQ);
+    if (!underwaterThroughSurface(underwaterParams.x, tq, dirQ.y, dist, false)) {
+        return !above;
+    }
+    return above && dist - tq < UNDERWATER_LAND_MAX;
+}
+
+//What the screen shows along the ray leaving the surface at `from` (camera-relative, blocks) in direction ray, on the asked side of the
+// surface (underwaterSideAt): the pixel of the ray's direction from the camera, then the pixel of the point as far along the ray as what
+// that one shows. Returns the lookup's weight (0: nothing found), with vanilla's colour there (scene units) and its distance from `from`
+float underwaterLookup(vec3 from, vec3 ray, bool above, ivec2 size, out vec3 colour, out float path) {
+    colour = vec3(0.0);
+    path = 0.0;
+    float fade;
+    vec3 at;
+    ivec2 q = underwaterPixelOf(ray, size, fade);
+    if (fade <= 0.0 || !underwaterSideAt(q, size, above, at)) {
+        return 0.0;
+    }
+    q = underwaterPixelOf(from + ray*max(length(at - from), UNDERWATER_LOOKUP_MIN), size, fade);
+    if (fade <= 0.0 || !underwaterSideAt(q, size, above, at)) {
+        return 0.0;
+    }
+    colour = vanillaToScene(texelFetch(mainColour, q, 0).rgb);
+    path = length(at - from);
+    return fade;
+}
+
+//2026-11-09 (session 2b): pixel p seen from inside water along dir (world), dist blocks away (sky: nothing in front), showing `shown`
+// (scene units, at the underwater exposure): through the water between (underwaterMedium) or, where the view rises to the surface,
+// Snell's window (underwaterWindow) onto the air's sky and the land along the refracted view, and past the critical angle the water
+// below mirrored along the reflected view (fix session after 2b: both looked up on the screen, underwater.glsl's header)
+vec3 underwaterView(ivec2 p, ivec2 size, vec3 dir, float dist, bool sky, vec3 shown) {
+    float surfaceUp = underwaterParams.x;
+    float h0 = max(surfaceUp, 0.0);
+    vec3 light = underwaterLight.rgb;
+    float visibility = underwaterParams.y;
+    float t = underwaterSurfaceDistance(surfaceUp, dir);
+    if (!underwaterThroughSurface(surfaceUp, t, dir.y, dist, sky)) {
+        //Without an open surface above, the water does not brighten upward
+        return underwaterMedium(shown, sky ? UNDERWATER_LONGEST : dist, surfaceUp > 0.0 ? dir.y : min(dir.y, 0.0), h0, light, visibility);
+    }
+    //The rippled surface where the view meets it, faded by the blocks one pixel covers there (W5's blocks per pixel, foreshortened)
+    float focal = 0.5*float(size.y)/max(abs(invVanillaProj[1][1]), 0.000001);
+    float footprint = t/focal/max(dir.y, RIPPLE_MIN_COS);
+    vec3 n = rippleNormal(dir.xz*t, underwaterRippleA, underwaterRippleB, underwaterParams.z, underwaterParams.w, footprint);
+    vec3 r = underwaterRefract(dir, n);
+    vec3 from = dir*t;
+    vec3 found;
+    float path;
+    vec3 above = vec3(0.0);
+    if (dot(r, r) > 0.5) {
+        //The air's sky along the refracted view, or (no sky light) vanilla's own pixel; the land above where the screen has it
+        Atmosphere air = Atmosphere(airSun, airSunLight, airMoonLight, airDepth, airAmbient, airGlow, airFog, airFogTint, airOvercastTint, airMoonTint);
+        above = atmosphereSky(air) ? skyColour(air, r) + sunGlow(air, r) + sunDisc(air, r, celestial) : vanillaToScene(texelFetch(mainColour, p, 0).rgb);
+        above += auroraSky(r, p);
+        float w = underwaterLookup(from, r, true, size, found, path);
+        above = mix(above, found, w);
+    }
+    float w = underwaterLookup(from, reflect(dir, -n), false, size, found, path);
+    vec3 below = underwaterMirrored(dir, n, found*underwaterExposure(), path, w, light, visibility);
+    return underwaterMedium(underwaterWindow(dir, n, above, below), t, dir.y, h0, light, visibility);
+}
+
+//The mode the exposures follow (slot 29 .w: W4's mode as if the atmosphere were drawn)
+bool exposureMode(float mode) {
+    return abs(lookParams.w - mode) < 0.5;
+}
+
+//HeldLight.whiteSurfaceScale: the scale on a held gain (largest channel gainMax) so a colour (largest channel litMax) ends at most at
+// the held light's lightmap colour (largest channel heldMax), and never darker than it was
+float heldRoom(float litMax, float gainMax, float heldMax) {
+    float room = max(heldMax/max(litMax, 1e-4), 1.0);
+    return min(1.0, room/gainMax);
+}
+
+//The held grid's way at cell c (x fastest, then y, then z: HeldLight.index), HELD_UNREACHED outside it
+int heldCell(ivec3 c) {
+    if (any(lessThan(c, ivec3(0))) || any(greaterThanEqual(c, ivec3(HELD_GRID_SIDE)))) {
+        return HELD_UNREACHED;
+    }
+    uint i = uint(c.x + HELD_GRID_SIDE*(c.y + HELD_GRID_SIDE*c.z));
+    return int((heldLight[i >> 2u] >> ((i & 3u)*8u)) & 0xFFu);
+}
+
+//B16, 2026-10-31: the held level at a face (rel: the surface
+// relative to the light volume's camera block corner, n its world normal). Its way from the eye: the straight line where the grid's way
+// (the layer of cells HELD_FRONT_STEP in front of the face, bilinear, skipping cells the light does not reach) from the eye's cell centre,
+// less the eye's offset from that centre, is no longer, which is open air; the grid's way round a wall where it is. The eye's exact
+// position comes each frame, so the light follows it between the grid's spreads (SceneCompositeMath.heldPath, heldLevel)
+float heldLevelAt(vec3 rel, vec3 n) {
+    vec3 g = rel - heldOrigin.xyz;
+    vec3 a = abs(n);
+    int axis = a.x >= a.y && a.x >= a.z ? 0 : (a.y >= a.z ? 1 : 2);
+    int u = axis == 0 ? 1 : 0;
+    int v = axis == 2 ? 1 : 2;
+    int layer = int(floor(g[axis] + (n[axis] >= 0.0 ? HELD_FRONT_STEP : -HELD_FRONT_STEP)));
+    vec2 q = vec2(g[u], g[v]) - 0.5;
+    vec2 f = floor(q);
+    vec2 t = q - f;
+    float sum = 0.0;
+    float weights = 0.0;
+    float nearest = 1e9;
+    for (int i = 0; i < 4; i++) {
+        ivec3 c = ivec3(0);
+        c[axis] = layer;
+        c[u] = int(f.x) + (i & 1);
+        c[v] = int(f.y) + ((i >> 1) & 1);
+        int way = heldCell(c);
+        if (way >= HELD_UNREACHED) {
+            continue;
+        }
+        float w = ((i & 1) != 0 ? t.x : 1.0 - t.x)*(((i >> 1) & 1) != 0 ? t.y : 1.0 - t.y);
+        sum += float(way)*w;
+        weights += w;
+        nearest = min(nearest, float(way));
+    }
+    if (nearest > 1e8) {
+        return 0.0;
+    }
+    float geo = (weights > 1e-6 ? sum/weights : nearest)/HELD_DIST_STEPS;
+    vec3 eye = heldEye.xyz - heldOrigin.xyz;
+    vec3 centre = vec3(float(HELD_GRID_SIDE/2) + 0.5);
+    float path = max(distance(g, eye), geo*HELD_WAY_SHARE - distance(eye, centre));
+    return max(heldEye.w - HELD_FALLOFF*path, 0.0);
+}
+
+//The light volume's horizontal reach from the camera in blocks (its ring of sections around the camera's section)
+float volumeReach() {
+    return floor(lightSize.x*0.5)*16.0;
+}
+
+//B3: a pixel of vanilla's own cloud layer. Only while vanilla draws it (the far clouds off: cloudShape.w 0) and W4 gives the layer
+// (cloudShape x the bottom, y the thickness, 0 for flat clouds; all 0: no layer), within the layer's height, and only where the light
+// volume says the cell half a block behind the surface is open air under the sky (sky light VANILLA_CLOUD_SKY): a block face has its block
+// behind it. Where the volume does not know the cell, only beyond the volume's reach (vanilla terrain there is not drawn); without the
+// light volume nothing is taken for a cloud (it cannot be told from terrain at the layer's height)
+bool vanillaCloud(vec3 world, vec3 dir, float dist) {
+    if (cloudShape.w > 0.5 || !(cloudShape.y > 0.0 || cloudShape.x != 0.0) || lightCamera.w < 0.5) {
+        return false;
+    }
+    float margin = VANILLA_CLOUD_MARGIN + VANILLA_CLOUD_MARGIN_SHARE*dist;
+    if (world.y < cloudShape.x - margin || world.y > cloudShape.x + max(cloudShape.y, 0.0) + margin) {
+        return false;
+    }
+    int behind = lightByte(ivec3(lightCamera.xyz) + ivec3(floor(lightFrac.xyz + world + dir*0.5)));
+    if (behind < 0) {
+        return max(abs(world.x), abs(world.z)) > volumeReach();
+    }
+    return (behind & 15) >= VANILLA_CLOUD_SKY;
+}
+
+//The far cloud layer in front of maxDist along dir (W4's cloudOver of clouds.glsl's march, premultiplied and hazed), over colour;
+// p the pixel (session 3: the realistic style's per-pixel jitter)
+//Session 14 follow-up: a half-size texel's value at full-size pixel p, bilinear over the four nearest texels and weighed down by how far
+// each texel's view distance lies from the pixel's own (no cloud from the sky behind a hill's edge on the hill, and none of the hill's on the
+// sky); where all four lie elsewhere, the nearest in distance
+const float HALF_SKY_DEPTH_SHARPNESS = 16.0;
+//rgba16f holds up to 65504: the sky's distance (HAZE_MAX_DISTANCE) is stored as this
+const float HALF_SKY_FAR = 60000.0;
+//The half-size pass marches the aurora along two directions with the full size's samples each
+const int HALF_SKY_AURORA_STEPS = AURORA_STEPS;
+//2026-11-25: the share of the last frame's half-size clouds a texel keeps (.SKY_HALF), and how far beyond the texel's own distance
+// that cloud may lie before it is dropped (a hill moved in front of it)
+const float HALF_SKY_KEEP = 0.9;
+const float HALF_SKY_BEYOND = 1.05;
+vec4 halfSkyAt(bool aurora, ivec2 p, float dist) {
+    dist = min(dist, HALF_SKY_FAR);
+    ivec2 hs = imageSize(skyHalfCloud);
+    vec2 h = (vec2(p) + 0.5)*0.5 - 0.5;
+    ivec2 b = ivec2(floor(h));
+    vec2 f = h - vec2(b);
+    vec4 sum = vec4(0.0);
+    float wsum = 0.0;
+    vec4 nearestValue = vec4(0.0);
+    float nearestGap = 1e30;
+    for (int i = 0; i < 4; i++) {
+        ivec2 o = ivec2(i & 1, i >> 1);
+        ivec2 c = clamp(b + o, ivec2(0), hs - 1);
+        float dc = imageLoad(skyHalfAurora, c).w;
+        vec4 v = aurora ? vec4(imageLoad(skyHalfAurora, c).rgb, 0.0) : imageLoad(skyHalfCloud, c);
+        float gap = abs(dc - dist)/max(dist, 1.0);
+        float w = (o.x == 1 ? f.x : 1.0 - f.x)*(o.y == 1 ? f.y : 1.0 - f.y)/(1.0 + HALF_SKY_DEPTH_SHARPNESS*gap);
+        sum += v*w;
+        wsum += w;
+        if (gap < nearestGap) {
+            nearestGap = gap;
+            nearestValue = v;
+        }
+    }
+    return wsum > 1e-4 ? sum/wsum : nearestValue;
+}
+
+//Session 14 follow-up: the aurora on a sky pixel (the half-size one with Half-resolution Weather & Sky)
+vec3 auroraScreen(vec3 dir, ivec2 p) {
+    if (halfParams.y > 0.5) {
+        return auroraParams.x > 0.0 ? halfSkyAt(true, p, HAZE_MAX_DISTANCE).rgb : vec3(0.0);
+    }
+    return auroraSky(dir, p);
+}
+
+//2026-11-17 (the night clouds, atmosphere.glsl NIGHT_CLOUD_LIGHT): the Anime stars' Milky Way band's soft glow in dir (animeStars' glow
+// term, without its stars or the moon's and fan's cut-outs; a desert's band alone over the other star types at -x times starGate.z, turned
+// lavender by starGate.w), which the night clouds take with the sky behind them; 0 without the band. Per direction, so a cloud lit over the
+// sky and over far terrain is lit alike
+vec3 nightCloudBand(Atmosphere a, vec3 dir) {
+    float brightness = animeStarParams.x < 0.0 ? -animeStarParams.x*clamp(starGate.z, 0.0, 1.0) : animeStarParams.x;
+    if (!(brightness > 0.0) || !(animeStarParams.w > 0.5) || !(starGate.x > 0.0)) {
+        return vec3(0.0);
+    }
+    float weight = min(starGate.x, STAR_GATE_MAX)*min(starGate.x, 1.0)*animeHorizon(dir.y);
+    if (!(weight > 0.0)) {
+        return vec3(0.0);
+    }
+    float r = textureLod(galaxyMap, galaxyMapCoord(animeSkyDir(dir, a.sun.xyz)), 0.0).r;
+    vec3 colour = mix(vec3(ANIME_BAND_R, ANIME_BAND_G, ANIME_BAND_B), vec3(ANIME_LAVENDER_R, ANIME_LAVENDER_G, ANIME_LAVENDER_B),
+            clamp(starGate.w, 0.0, 1.0));
+    vec3 band = r*r*ANIME_MAP_SCALE*ANIME_BAND_BRIGHTNESS*colour*brightness*weight;
+#ifdef ATMOSPHERE_TINTS
+    band *= starTint.rgb;//the star colour, as on the band itself
+#endif
+    return band;
+}
+
+//The far cloud layer in front of maxDist along dir, premultiplied (rgb the light, a the cover); 0 where none
+vec4 farClouds(Atmosphere a, vec3 dir, float maxDist, ivec2 p) {
+    if (cloudShape.w < 0.5 || !atmosphereSky(a)) {
+        return vec4(0.0);
+    }
+    float near = farCloudNear();
+    if (!(maxDist > near)) {
+        return vec4(0.0);
+    }
+    vec4 m;
+    if (cloudPainted() && maxDist < HAZE_MAX_DISTANCE) {
+        //2026-11-28: painted on the sky at infinity: over the sky alone, the land in front hides them
+        return vec4(0.0);
+    }
+    if (cloudPainted() && !(halfParams.x > 0.5)) {
+        m = paintedClouds(dir, cloudLightDir.xyz, 2.0*abs(invVanillaProj[1][1])/float(imageSize(sceneOut).y), true);
+    } else if (halfParams.x > 0.5) {
+        //Session 14 follow-up: the half-size march (its distances already from the camera)
+        m = halfSkyAt(false, p, maxDist);
+    } else {
+        m = farCloudMarch(dir*near, dir, maxDist - near, cloudLightDir.xyz, interleavedGradientNoise(vec2(p)));
+        m.w += near;//the march's distances are from its start
+    }
+    if (cloudPainted()) {
+        //2026-11-28: the painted clouds' watercolour, at full size
+        m = paintedWatercolour(m, dir);
+    }
+    if (!(m.z > 0.0)) {
+        return vec4(0.0);//no cloud in front: no haze to evaluate
+    }
+    vec3 band = nightClouds(a) > 0.0 ? nightCloudBand(a, dir) : vec3(0.0);
+    return cloudOver(a, CloudLight(cloudLit, cloudAmbient, cloudLightDir), m, dir, 1.0, band, animeWash(m, dir, a.sun.xyz, nightClouds(a)));
+}
+
+vec3 farCloudsOver(Atmosphere a, vec3 colour, vec3 dir, float maxDist, ivec2 p) {
+    vec4 r = farClouds(a, dir, maxDist, p);
+    return colour*(1.0 - r.a) + r.rgb;
+}
+
+//2026-11-25: behind far cloud covering this much of a sky pixel the aurora is not
+// marched (at most this share of its light would show)
+const float AURORA_CLOUD_HIDDEN = 0.995;
+
+//2026-10-21 (CTE2: light dots and dashes on far water): vanilla's water texture has bright streaks, which under the water colour and the
+// reflection stood out where a texel is about a pixel. A vanilla water pixel takes up to WATER_FLATTEN of the mean of its eight
+// neighbours WATER_FLATTEN_RADIUS pixels away that lie on the same surface (view distance within WATER_SAME_SURFACE of its own), fading
+// in from WATER_FLATTEN_NEAR to WATER_FLATTEN_FAR blocks (near water keeps its texture). 2026-10-28: 0.75 two pixels out also blurred the floor seen through the water; 0.4 one pixel out
+const float WATER_FLATTEN = 0.4;
+const int WATER_FLATTEN_RADIUS = 1;
+const float WATER_SAME_SURFACE = 0.03;
+const float WATER_FLATTEN_NEAR = 24.0;
+const float WATER_FLATTEN_FAR = 64.0;
+
+vec3 flattenWaterTexture(ivec2 p, ivec2 size, vec3 scene, float dist) {
+    float w = WATER_FLATTEN*smoothstep(WATER_FLATTEN_NEAR, WATER_FLATTEN_FAR, dist);
+    if (w <= 0.0) {
+        return scene;
+    }
+    vec3 sum = scene;
+    float n = 1.0;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            if (i == 0 && j == 0) {
+                continue;
+            }
+            ivec2 q = clamp(p + ivec2(i, j)*WATER_FLATTEN_RADIUS, ivec2(0), size - 1);
+            float d = texelFetch(mainDepth, q, 0).r;
+            if (d == FAR || abs(length(viewPosition(invVanillaProj, pixelUvGl(q, size), d)) - dist) > WATER_SAME_SURFACE*dist) {
+                continue;
+            }
+            sum += vanillaToScene(texelFetch(mainColour, q, 0).rgb);
+            n += 1.0;
+        }
+    }
+    return mix(scene, sum/n, w);
+}
+
+//2026-10-21 (CTE2: with the LODs off the terrain ended against the sky; NoFog and DH both take vanilla's fog away): with no LODs drawn
+// a vanilla surface fades into the sky behind it over the last part of the render distance, by its horizontal distance
+float borderAmount(vec3 world, bool fromLod) {
+    if (borderFog.z < 0.5 || fromLod) {
+        return 0.0;
+    }
+    return smoothstep(borderFog.x, borderFog.y, length(world.xz));
+}
+
+//B18: a light debug view (1 sky light, 2 block light, 3 the light's shares: red direct sun, green block light, blue sky shade)
+vec3 debugView(int view, bool known, float sky, float block, vec3 share, float sunPart) {
+    if (!known) {
+        return vec3(DEBUG_UNKNOWN_RED, DEBUG_UNKNOWN_GREEN, DEBUG_UNKNOWN_BLUE);
+    }
+    if (view == DEBUG_SKY_VIEW) {
+        return vec3(displayToLinear(clamp(sky/15.0, 0.0, 1.0)));
+    }
+    if (view == DEBUG_BLOCK_VIEW) {
+        return vec3(displayToLinear(clamp(block/15.0, 0.0, 1.0)));
+    }
+    float s = luminance(share);
+    float sun = s*clamp(sunPart, 0.0, 1.0);
+    return vec3(sun, 1.0 - s, s - sun);
+}
+
+//2026-10-23, debug view 5: where the light came from (source: pixelLight's z; albedo: the pixel also has its albedo)
+vec3 sourceView(float source, bool fromLod, bool albedo) {
+    if (source < 0.5) {
+        return vec3(DEBUG_UNKNOWN_RED, DEBUG_UNKNOWN_GREEN, DEBUG_UNKNOWN_BLUE);
+    }
+    if (source > 1.5) {
+        return albedo ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 1.0, 1.0);
+    }
+    return fromLod ? vec3(1.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+}
+
+//2026-10-23, the albedo (terrain_light.glsl packs it, TerrainLightMath mirrors it): rgb, the depth step's low bits, written on top
+const uint TERRAIN_ALBEDO_WRITTEN = 2147483648u;
+const uint TERRAIN_ALBEDO_TAG_MASK = 63u;
+
+//The colour before the lightmap (display values) of the fragment the terrain light holds here, when that fragment wrote it (opaque,
+// unfogged); a farther fragment's that landed last carries another depth tag
+bool terrainAlbedoAt(ivec2 p, out vec3 albedo) {
+    uint v = imageLoad(terrainLight, p).r;
+    uint a = imageLoad(terrainAlbedo, p).r;
+    albedo = vec3(float(a & 255u), float((a >> 8) & 255u), float((a >> 16) & 255u))/255.0;
+    return a >= TERRAIN_ALBEDO_WRITTEN && ((a >> 24) & TERRAIN_ALBEDO_TAG_MASK) == ((v >> 12) & TERRAIN_ALBEDO_TAG_MASK);
+}
+
+//Vanilla's lightmap colour at fractional levels as vanilla multiplies it (display values)
+vec3 lightmapDisplay(float block, float sky) {
+    vec2 l = clamp(vec2(block, sky), 0.0, 15.0);
+    return texture(lightmapTex, (l + 0.5)/16.0).rgb;
+}
+
+//2026-10-23 (CTE2: grass block edges flickered between green and dirt): an albedo is only the pixel's when it times vanilla's lightmap
+// at the stored levels gives the colour vanilla drew there (per channel within ABS + REL of it). Coplanar layers (the grass side's
+// overlay over the dirt), a farther fragment that wrote last, and decals, outlines or shadows drawn over a surface fail it
+const float TERRAIN_ALBEDO_MATCH_ABS = 0.03;
+const float TERRAIN_ALBEDO_MATCH_REL = 0.12;
+
+bool albedoMatches(vec3 albedo, vec3 vanilla, float block, float sky) {
+    vec3 d = abs(albedo*lightmapDisplay(block, sky) - vanilla);
+    return all(lessThanEqual(d, vec3(TERRAIN_ALBEDO_MATCH_ABS) + TERRAIN_ALBEDO_MATCH_REL*vanilla));
+}
+
+//2026-10-28: in rain surfaces under the sky fade by distance
+// (borderFog.w, AtmosphereUniforms.weatherFog), whatever the camera's height, into the horizon's fog colour (until session 25 tinted with
+// vanilla's fog hue, the biome's blue-grey: a blue band against the grey or dusty sky). Gaussian in
+// distance: the street nearby stays clear, a hundred blocks away 70% is fog. The sky is left alone (and vanilla's clouds)
+vec3 weatherFogOver(Atmosphere a, vec3 lit, vec3 dir, float dist, float amount) {
+    if (!(borderFog.w > 0.0) || !atmosphereSky(a)) {
+        return lit;
+    }
+    //2026-11-15 (session 25): the
+    // horizon's own fog colour (the overcast, the picked fog tint and a storm's dust or snow tint), so fogged terrain meets the sky; vanilla's
+    // biome fog hue (blue-grey) is no longer laid over it
+    //2026-12-12: below
+    // the horizon dimmed downward as the sky there is (skyBelow), or seen from above the fogged terrain's edge stood out paler than the
+    // sky past it
+    vec3 rainFog = skyBelow(a, dir, fogColour(a, dir), vec3(0.0));
+    float k = borderFog.w*min(dist, HAZE_MAX_DISTANCE);
+    return mix(rainFog, lit, exp(-k*k*amount));
+}
+
+//The composite of one pixel (main): colour is vanilla's there (or, for a translucent particle, its own colour, translucentParticle),
+// overdrawn whether something was drawn over the translucent terrain there (overdrawnAfterTranslucent); rgb the scene, a the mark
+vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
+    vec3 scene = vanillaToScene(colour.rgb);
+    Atmosphere a = Atmosphere(atmosphereSun, atmosphereSunLight, atmosphereMoonLight, atmosphereDepth, atmosphereAmbient, atmosphereGlow, atmosphereFog,
+            atmosphereFogTint, atmosphereOvercastTint, atmosphereMoonTint);
+    mat3 toWorld = mat3(invView);
+    vec3 view;
+    bool fromLod;
+    if (!scenePositionFrom(p, size, view, fromLod)) {
+        //Sky: W4's sky and glow, W6's disc, vanilla's stars and moon through W4, then the far clouds (they cover the disc). Without an
+        // atmosphere, and without sky light (B17: no sun or sky effects; the End keeps its sky box), the game's pixel. 2026-11-09
+        // (session 2b): from inside water nothing in front: the water itself, or Snell's window where the view rises to the surface
+        if (cameraUnderwater()) {
+            vec3 skyDir = normalize(toWorld*viewRay(invVanillaProj, pixelUvGl(p, size)));
+            return vec4(underwaterView(p, size, skyDir, UNDERWATER_LONGEST, true, vec3(0.0)), 0.0);
+        }
+        vec3 dir = normalize(toWorld*viewRay(invVanillaProj, pixelUvGl(p, size)));
+        if (!atmosphereOn(a) || abs(a.sun.w - ATMOSPHERE_NO_SKY) < 0.5) {
+            //2026-11-23: the End's own sky and its stars (endsky.glsl) in place of vanilla's box
+            float pixelAngle = 2.0*abs(invVanillaProj[1][1])/float(size.y);
+            vec3 back = endSkyParams.x > 0.5 ? endSky(dir, endSkyParams.x, pixelAngle, dimensionParams.w, endBiomeParams) : scene;
+            //Session 19: the End's galaxy behind its aurora (dimensionParams.x 0 elsewhere: nothing evaluated); the Anime sky leaves the
+            // band out (endSkyBand, endSkyStars)
+            vec3 stars = dimensionParams.x > 0.0 ? galaxy(dir, dimensionParams.x*endSkyStars(endSkyParams.x), pixelAngle,
+                    textureLod(galaxyMap, galaxyMapCoord(dir), 0.0).rgb*endSkyBand(endSkyParams.x)) : vec3(0.0);
+            //2026-11-24: the aurora fainter over the Space sky (endSkyAurora)
+            return vec4((back + stars + auroraScreen(dir, p)*endSkyAurora(endSkyParams.x))*underwaterExposure(), 0.0);
+        }
+        //2026-12-12: a mod's own sky (Ad Astra's planets: their sun, planets and stars) as it drew it, under the far clouds
+        if (celestialOwnSky(celestial)) {
+            vec4 ownCloud = farClouds(a, dir, HAZE_MAX_DISTANCE, p);
+            return vec4((scene*(1.0 - ownCloud.a) + ownCloud.rgb)*underwaterExposure(), 0.0);
+        }
+        //Session 5: the round discs (the round moon replaces vanilla's square one, which vanillaMoonKept drops) and the aurora, under
+        // the far clouds
+        //Session 12: the picked star colour on the stars (the .TINTED build)
+        //2026-12-14: and none of vanilla's sun (vanillaSunKept)
+        vec3 stars = vanillaStars(a, dir, scene, vanillaSky, vanillaFog, starGate)*vanillaMoonKept(a, dir, celestial, vanillaMoonMask(starTint.w))
+                *vanillaSunKept(a, dir);
+#ifdef ATMOSPHERE_TINTS
+        stars *= vanillaStarTint(a, dir, starTint);
+#endif
+        //Session 12 follow-up: the anime star type's stars and Milky Way (vanilla draws none then; animeStarParams.x 0: nothing evaluated).
+        // 2026-11-17 (session 15 follow-up): the star colour on all of them (vanillaStarTint's white square is vanilla's moon's, and showed
+        // as a square on the band)
+        //2026-11-17: x negative: a desert's Milky Way alone over the other star types (starGate.z its share)
+        //2026-11-21 (Experimental > Sky): the stars twinkle (evaluated only at night, where a vanilla star shows or the anime stars are drawn)
+        float twinkle = 1.0;
+        if (skyEvents.x > 0.0 && starGate.x > 0.0 && (animeStarParams.x > 0.0 || max(stars.r, max(stars.g, stars.b)) > 0.0)) {
+            twinkle = starTwinkle(animeSkyDir(dir, a.sun.xyz), dir.y, skyEvents);
+            stars *= twinkle;
+        }
+        float pixelAngle = 2.0*abs(invVanillaProj[1][1])/float(size.y);
+        if (animeStarParams.x > 0.0 || (animeStarParams.x < 0.0 && starGate.z > 0.0)) {
+            vec3 skyDir = animeSkyDir(dir, a.sun.xyz);
+            vec3 bandTexel = animeStarParams.w > 0.5 ? textureLod(galaxyMap, galaxyMapCoord(skyDir), 0.0).rgb : vec3(0.0);
+            vec3 anime = animeStars(a, dir, skyDir, animeStarParams, starGate, pixelAngle, bandTexel, celestial, twinkle);
+#ifdef ATMOSPHERE_TINTS
+            anime *= starTint.rgb;
+#endif
+            stars += anime;
+        }
+        //2026-11-21 (Experimental > Sky): meteors, at night (the stars' weight), under the far clouds
+        stars += meteors(dir, skyEvents, meteorShape, meteorEase, starGate.x, pixelAngle);
+        //2026-11-22: below the horizon the haze dims and greys downward (skyBelow), its glow under the sun and moon fading slower
+        vec3 sky = skyBelow(a, dir, skyColour(a, dir), sunGlow(a, dir)) + sunDisc(a, dir, celestial) + moonDisc(a, dir, celestial) + stars;
+        //2026-11-25: the clouds first, the aurora only where they leave it showing (AURORA_CLOUD_HIDDEN)
+        vec4 cloud = farClouds(a, dir, HAZE_MAX_DISTANCE, p);
+        if (cloud.a < AURORA_CLOUD_HIDDEN) {
+            sky += auroraScreen(dir, p);
+        }
+        return vec4((sky*(1.0 - cloud.a) + cloud.rgb)*underwaterExposure(), 0.0);
+    }
+    float dist = length(view);
+    vec3 world = toWorld*view;
+    vec3 dir = world/max(dist, 0.000001);
+    bool passRan = lighting.z > 0.5;
+    float look = lookWeight();
+    bool plant = isPlant(colour.a);
+    bool emissive = isEmissive(colour.a);
+    bool ore = alphaCode(colour.a) == ORE_ALPHA_CODE;
+    bool cloud = !fromLod && vanillaCloud(world, dir, dist);
+    //The pixel's own normal, made as W5's pass makes it (lightingAt's normal); none for plants and clouds (2026-11-08: light sources have
+    // one: their texels that are no light are lit as any block)
+    vec3 east = vec3(invView[0][0], invView[1][0], invView[2][0]);
+    vec3 up = vec3(invView[0][1], invView[1][1], invView[2][1]);
+    vec3 normalView = vec3(0.0);
+    if (fromLod) {
+        normalView = lodFaceNormal(texelFetch(lodLight, lodTexel(p, size), 0).r, east, up);
+    } else if (!plant && !cloud) {
+        normalView = surfaceNormal(depthNormal(mainDepth, invVanillaProj, p, size, view), east, up, dist);
+    }
+    vec3 normalWorld = toWorld*normalView;
+    //W5's lighting, read only when the pass ran (slot 10 .z)
+    vec4 lt = vec4(1.0, 1.0, 0.0, 1.0);
+    float plantSun = -1.0;
+    if (passRan) {
+        lt = lightingAt(lightTex, sunTex, p, dist, normalView);
+        if (plant) {
+            plantSun = texelFetch(plantSunTex, p, 0).r;
+        }
+    }
+    float kind = passRan && !cloud ? lt.z : 0.0;
+    bool water = kind > 0.0;
+    //2026-10-29 (audit): translucent terrain blends the alpha (a + dst(1 - a)), so over a marked block (a smooth block's 245/246, an
+    // ore's 252...) the code shifts into another mark's: gold under ice read as a light source. Where the lighting pass found a
+    // translucent surface, the block marks mean nothing
+    if (kind != 0.0) {
+        plant = false;
+        emissive = false;
+        ore = false;
+    }
+    vec3 lightNormal = water ? vec3(0.0, 1.0, 0.0) : normalWorld;
+    //The light levels at the surface: the light volume or the LOD light (unknown: full sky light, no block light, nothing relit)
+    vec3 pl = pixelLight(p, size, world, lightNormal);
+    bool known = pl.z > 0.5;
+    vec3 albedo;
+    bool hasAlbedo = pl.z > 1.5 && terrainAlbedoAt(p, albedo) && albedoMatches(albedo, colour.rgb, pl.y, pl.x);
+    float sky = known ? pl.x : 15.0;
+    float block = known ? pl.y : 0.0;
+    //Session 19: the portal light's share here and whether this is a portal's own surface (portalGlow > 1)
+    float portalStrength = 0.0, portalGlow = 0.0;
+    vec4 portalFace = vec4(0.0);
+    float portalLight = portalLo0.w > 0.5 && !fromLod ? portalShareAt(world, block, portalStrength, portalGlow, portalFace) : 0.0;
+    bool portalOn = known && portalLight > 0.0;
+    //2026-11-16: the wetness where the rain falls on this ground (wetclimate.glsl: none in deserts, badlands and savannas, none where it
+    // snows), so no ground there gets wet or dries after the rain
+    float wetness = pbrParams.x > 0.0 && !fromLod ? pbrParams.x*wetClimateAt(world) : 0.0;
+#ifdef PBR
+    //Session 9: the front fragment's LabPBR material (pbr.glsl), where it is this pixel's own (its albedo matched) on terrain that is
+    // not a plant, translucent or an LOD; rain on it by the sky open above (its diffuse factor: a porous one darkens)
+    PbrMaterial mat;
+    bool pbr = hasAlbedo && !plant && !cloud && !fromLod && kind == 0.0
+            && pbrMaterial(imageLoad(terrainLight, p).r, imageLoad(terrainNormal, p).r, imageLoad(terrainSpecular, p).r, mat);
+    float pbrFilm = 0.0;
+    float pbrDiffuse = pbr ? pbrWet(mat, pbrWetAt(wetness, sky), normalWorld, pbrFilm) : 1.0;
+#endif
+    //Session 20: rain-wet ground where no LabPBR material takes the rain (wetground.glsl): how wet (PBR's wetness by the open sky), and
+    // how much of it lies under a puddle
+    float wetGround = 0.0;
+    float wetPuddleShare = 0.0;
+    if (wetParams.x > 0.0 && wetness > 0.0 && passRan && !plant && !emissive && !cloud && !fromLod && kind == 0.0
+            && dot(normalWorld, normalWorld) > 0.25) {
+        wetGround = wetGroundAt(wetness, sky, wetParams.x);
+#ifdef PBR
+        if (pbr && mat.specular) {
+            wetGround = 0.0;
+        }
+#endif
+        wetPuddleShare = wetPuddle(world.xz + wetParams.zw, normalWorld, wetGround, wetParams.x);
+    }
+    float skyT = sky;
+    float blockT = block;
+    if (water && !fromLod) {
+        scene = flattenWaterTexture(p, size, scene, dist);
+    }
+    //2026-11-08: how much of the pixel is light: a light-emitting fluid's all of it, a light source's its bright texels (lightSourceShare of
+    // its albedo, or vanilla's colour over vanilla's lightmap); the rest is lit as any block
+    bool emissiveFluid = emissive && alphaCode(colour.a) == EMISSIVE_FLUID_ALPHA_CODE;
+    float emission = 0.0;
+    if (emissive && !cloud && !fromLod) {
+        vec3 base = colour.rgb;
+        if (hasAlbedo) {
+            base = albedo;
+        } else if (known) {
+            base = min(colour.rgb/max(lightmapDisplay(block, sky), vec3(ORE_LIGHTMAP_MIN)), vec3(1.0));
+        }
+        emission = emissiveFluid ? 1.0 : lightSourceShare(base, normalWorld);
+    }
+    vec3 lit = scene;
+    vec3 share = vec3(1.0);
+    float sunPart = 0.0;
+    if (!cloud && emission < 1.0) {
+        bool ownSun = plant && plantSun >= 0.0;
+        float direct = ownSun ? plantSun : lt.y;
+        float visibility = ownSun ? plantSun : lt.w;
+#ifdef PBR
+        //Session 9: the normal map shades the face's direct sun; a scattering texel takes light through
+        if (pbr) {
+            direct *= pbrFacingRatio(mat.normal, normalWorld, a.sun.xyz);
+            if (mat.sss > 0.0) {
+                direct = pbrScatter(direct, mat.sss, pbrScatterVisibility(dot(normalWorld, a.sun.xyz), lt.w, skyGate(clamp(sky/15.0, 0.0, 1.0))));
+            }
+        }
+#endif
+        if (known) {
+            //Sky Light Ambient: the sky light lifted where the sun reaches (RelightMath.lift; lightFrac.w is 0 without valid sun visibility;
+            // 2026-12-06: at night the moon's, MoonShadowMath.liftWeight)
+            float lift = passRan ? clamp(visibility, 0.0, 1.0)*clamp(lightFrac.w, 0.0, 1.0) : 0.0;
+            if (passRan) {
+                skyT = liftedSky(sky, lift);
+            }
+            //B12: water that sees the sky sideways keeps that sky light (2026-11-19: only through open air, not through a cave's rock).
+            // 2026-11-20: skipped where the sky light is already full (sunlit water,
+            // lifted to 15), which it cannot raise (waterSky is at most 1); its walk reads 128 light cells, 0.6 ms over a sunlit sea.
+            // 2026-12-06: sky-0 water that sees open air sideways is lifted where the light reaches, as the sky-lit water beside it
+            // (waterOpenLifted; RelightMath.waterOpenLifted)
+            if (water && !fromLod && lightMode.z > 0.5 && skyT < 15.0) {
+                float side = sideSky(world, sky);
+                skyT = max(max(skyT, 15.0*waterSky(sky, side)), waterOpenLifted(sky, lift, side));
+            }
+            //B16: the held light, where the light volume is known
+            if (heldOrigin.w > 0.5 && lightCamera.w > 0.5 && !fromLod) {
+                blockT = max(blockT, heldLevelAt(lightFrac.xyz + world, dot(lightNormal, lightNormal) > 0.25 ? lightNormal : -world));
+            }
+        }
+        //2026-11-24: the palette's light reach on every block light, the held light's too (palettelight.glsl; 1: vanilla's)
+        blockT = lightReachLevel(blockT, caveLight.w);
+        //Final fix R5: each lightmap colour is sampled once; equal levels reuse a sample (unknown light: one sample, nothing relit)
+        vec3 lightAll = lightmapLinear(blockT, skyT);
+        vec3 lightSky = blockT == block ? lightAll : lightmapLinear(block, skyT);
+        vec3 lightNow = skyT == sky ? lightSky : lightmapLinear(block, sky);
+        vec3 dark = vec3(0.0);
+        vec3 skyOnly = vec3(0.0);
+        vec3 blockOnly = vec3(0.0);
+        vec3 gain = vec3(1.0);
+        float floorWeight = 0.0;
+        //The scene at the new light (sky lift, side sky, held light) before the shading
+        vec3 relit = scene;
+        if (known) {
+            if (hasAlbedo) {
+                //2026-10-23: vanilla's own product at the new levels, the held light's too: no gain cap, no stretched 8-bit steps.
+                // 2026-11-28: as the change from vanilla's own pixel: the stored levels are rounded (terrain_light.glsl's quarter steps,
+                // dithered), vanilla's colour is not, so where the levels stay this is vanilla's pixel and a torch's light keeps its
+                // smooth fade
+                relit = max(scene + vanillaToScene(albedo*lightmapDisplay(blockT, skyT)) - vanillaToScene(albedo*lightmapDisplay(block, sky)),
+                        vec3(0.0));
+            } else {
+                gain = relightGain(lightNow, lightSky);
+                floorWeight = relightFloorWeight(lightNow, lightSky);
+                if (blockT > block) {
+                    vec3 held = min(lightAll/max(lightSky, vec3(1e-4)), vec3(HELD_MAX_GAIN));
+                    vec3 base = scene*gain;
+                    float scale = heldRoom(max(base.r, max(base.g, base.b)), max(max(held.r, max(held.g, held.b)), 1.0),
+                            max(lightAll.r, max(lightAll.g, lightAll.b)));
+                    gain *= max(held*scale, vec3(1.0));
+                }
+                relit = scene*gain;
+            }
+            dark = lightmapLinear(0.0, 0.0);
+            skyOnly = skyT == 0.0 ? dark : (blockT == 0.0 ? lightAll : lightmapLinear(0.0, skyT));
+            blockOnly = blockT == 0.0 ? dark : (skyT == 0.0 ? lightAll : lightmapLinear(blockT, 0.0));
+            share = skyLitShare(skyOnly, lightAll, dark);
+        }
+        float skyLight = clamp(skyT/15.0, 0.0, 1.0);
+        float sunWeight = passRan ? lighting.y : 0.0;
+        float shade = 1.0;
+        if (!plant && kind == 0.0) {
+            //Water, ice, glass and slime are vanilla's texel blended over what lies behind, which that face never shaded
+            shade = fromLod ? mix(1.0, bakedShade(lightNormal), LOD_FACE_SHADE_SHARE) : bakedShade(lightNormal);
+        }
+        float skyFactor = sunShadingAt(direct, skyLight, sunWeight, lighting.w)*faceUnshade(shade, sunWeight);
+        float directShare = sunShare(direct, skyLight);
+        float shadeL = shadeLevel(lighting.w);
+        float sunL = sunLevel(lighting.w);
+        sunPart = (sunL - shadeL)*directShare/(shadeL + (sunL - shadeL)*directShare);
+        vec3 tint = (passRan ? lightTint(directShare, lightSun.w*lightShade.w, lightSun.rgb, lightShade.rgb) : vec3(1.0))*moonTint(moonLightColour);
+        //The exposures (final fix R1): the sky-light ones not on light the active volume does not know yet (a section still loading);
+        // with the volume off every vanilla pixel takes them on its lightmap share (all sky-lit), as its LOD neighbours do (follow-up 1).
+        // The block light's falls on the known block-lit share alone
+        bool exposed = known || lightCamera.w < 0.5;
+        float se = exposed ? skyExposure(waterParams.z, waterParams.w, look) : 1.0;
+        if (exposed && exposureMode(ATMOSPHERE_SKY)) {
+            se *= skyWeatherExposure(lookParams.z, waterParams.z, waterParams.w, look);
+        }
+        float be = blockExposure(waterParams.z, look);
+        //2026-10-28: the block-lit light's colour and falloff (1 where nothing is block-lit)
+        vec3 blockShare = (vec3(1.0) - share)*be*lightReachCore(blockT, caveLight.w);
+        //Session 19: near a nether portal its share of the block light turns violet and brighter (portal.glsl)
+        vec3 warm = blockLightColour.rgb;
+        if (portalOn) {
+            vec3 violet = vec3(PORTAL_R, PORTAL_G, PORTAL_B);
+            warm = mix(warm, violet*(luminance(warm)/luminance(violet)), portalLight*min(portalStrength, 1.0));
+        }
+        if (known && blockLightColour.w > 0.0) {
+            blockShare *= blockLightFactor((vec3(1.0) - share)*lightAll, (vec3(1.0) - share)*dark, blockOnly, lightmapLinear(15.0, 0.0), dark,
+                    warm, blockLightColour.w);
+        }
+        if (portalOn) {
+            blockShare *= 1.0 + PORTAL_LIGHT_GAIN*portalLight*portalStrength;
+        }
+        //What the lighting does to a white texel's light here, per channel
+        vec3 perLight = share*skyFactor*tint*se + blockShare;
+        //W10: per channel, the share of perLight the ambient occlusion leaves. It takes the sky light's ambient part (the sun shading at
+        // no direct sun, with the face unshade, tint and exposure the sky-lit share gets) and the lightmap's floor in the block-lit share
+        vec3 ao = vec3(1.0);
+#ifdef PBR
+        //Session 9: the material AO darkens the same ambient part, with or without the screen-space one
+        float pbrAo = pbr ? mix(1.0, mat.ao, PBR_AO_STRENGTH) : 1.0;
+        if (passRan && (lighting.x > 0.0 || pbrAo < 1.0)) {
+            float occlusion = (lighting.x > 0.0 ? aoStrengthApplied(aoAt(aoTex, p, dist), lighting.x) : 1.0)*pbrAo;
+#else
+        if (passRan && lighting.x > 0.0) {
+            float occlusion = aoStrengthApplied(aoAt(aoTex, p, dist), lighting.x);
+#endif
+            if (occlusion < 1.0) {
+                vec3 floorShare = known ? aoFloorShare(skyOnly, blockOnly, dark) : vec3(0.0);
+                vec3 occludable = share*sunShadingAt(0.0, skyLight, sunWeight, lighting.w)*faceUnshade(shade, sunWeight)*tint*se
+                        + blockShare*floorShare;
+                ao = aoOccludedLight(perLight, occludable, occlusion);
+            }
+        }
+        lit = relit*perLight*ao;
+#ifdef PBR
+        if (pbrDiffuse < 1.0) {
+            lit = pbrWetColour(lit, pbrDiffuse);
+        }
+#endif
+        if (wetGround > 0.0) {
+            lit = wetGroundColour(lit, wetGround, wetPuddleShare);
+        }
+        //Session 25: footprints in snow and sand (footprint.glsl) on the top faces of solid terrain near the camera
+        if (footParams.x > 0.0 && !plant && !cloud && !fromLod && kind == 0.0 && normalWorld.y > 0.7) {
+            lit *= footprintShade(world, dist, sunPart, atmosphereSun.y >= 0.0 ? atmosphereSun.xyz : -atmosphereSun.xyz);
+        }
+        //2026-11-18 (snowglow.glsl): at night snow under the moon glows softly, never darker (the moon's weight: none by day or at new moon)
+        if (passRan && known && lighting.w < 0.0 && lighting.y > 0.0 && !plant && !cloud && !emissive && kind == 0.0
+                && dot(normalWorld, normalWorld) > 0.25) {
+            vec3 base = hasAlbedo ? albedo : min(colour.rgb/max(lightmapDisplay(block, sky), vec3(SNOW_LIGHTMAP_MIN)), vec3(1.0));
+            lit *= moonSnowGlow(base, normalWorld, dir, -a.sun.xyz, directShare, lighting.y*skyLight);
+        }
+        //Session 20: caustics (caustics.glsl) on what lies under water and gets the sun: the floor seen through the surface from above (its
+        // depth below the surface along the view), or with the camera under an open surface whatever lies below that surface's height
+        // 2026-11-29: faded by the weather (causticWeather: none in full rain or a thunderstorm)
+        float causticStrength = causticParams.x*causticWeather(a.sunLight.w);
+        if (causticStrength > 0.0 && sunPart > 0.0 && !fromLod) {
+            float under = -1.0;
+            vec3 bed = world;
+            if (water) {
+                if (kind < CAUSTIC_BEHIND_MAX && dir.y < 0.0) {
+                    bed = world + dir*kind;
+                    under = -dir.y*kind;
+                }
+            } else if (kind == 0.0 && cameraUnderwater() && underwaterParams.x > 0.0 && world.y < underwaterParams.x) {
+                under = underwaterParams.x - world.y;
+            }
+            if (under > 0.0) {
+                float footprint = length(bed)*2.0*abs(invVanillaProj[1][1])/float(size.y);
+                lit *= causticLight(bed, under, a.sun.xyz, causticParams.y, causticParams.zw, footprint, sunPart, causticStrength);
+            }
+        }
+        if (exposureMode(ATMOSPHERE_NO_SKY)) {
+            lit *= looked(NO_SKY_EXPOSURE, look);
+        }
+        //2026-11-24: the End's terrain in its sky's light (endsky.glsl endGround; vanilla's End sky: unchanged)
+        //2026-11-24: caves and interiors in the cave light (palettelight.glsl caveTint; the default changes nothing)
+        if (exposureMode(ATMOSPHERE_SKY) && any(notEqual(caveLight.rgb, vec3(1.0)))) {
+            lit *= caveTint(caveLight.rgb, skyT, blockT);
+        }
+        if (endSkyParams.x > 0.5) {
+            lit = endGround(lit, endSkyParams.x, blockT, endBiomeParams);
+            //2026-11-24: the bright star's shadows (endStarShade; the pass ran for the star alone: EndStarLight)
+            if (endLightParams.y > 0.0 && passRan) {
+                lit = endStarShade(lit, plant && plantSun >= 0.0 ? plantSun : lt.y, endLightParams.y, blockT);
+            }
+        }
+        if (water && floorWeight > 0.0) {
+            //Gate G7l: water whose vanilla light was too dark to scale keeps its body's scattering floor. 2026-11-22: faded in past
+            // the cap (relightFloorWeight), and only as much as there is a body to scatter it: the share of the light the water over
+            // the floor takes (1 - waterTransmittance). Water a block or two over its floor shows the floor, textured, not a flat grey
+            vec3 bodyShare = vec3(1.0) - waterTransmittance(kind*waterParams.x);
+            lit = mix(lit, max(lit, lightAll*perLight*LIGHT_WATER_ALBEDO), floorWeight*bodyShare);
+        }
+        if (water) {
+            //W6: the water's colour over its depth, lit by what a white texel here receives (before the haze); 2026-11-10 (session 8): the
+            // light times the picked water colour's tint is the body colour times it (waterColour uses light only there)
+#ifdef ATMOSPHERE_TINTS
+            lit = waterColour(lit, kind*waterParams.x, lightAll*perLight*ao*waterParams.y*waterTint.rgb);
+#else
+            lit = waterColour(lit, kind*waterParams.x, lightAll*perLight*ao*waterParams.y);
+#endif
+        }
+    }
+    //2026-10-28: light sources glow (2026-11-08: their share that is light); an ore's specks add their own light (its albedo, or vanilla's
+    // colour over vanilla's lightmap)
+    if (portalGlow > 1.0) {
+        //Session 19: a nether portal's own surface glows (bloom spreads it); 2026-11-24: in the palette's own look (portallook.glsl)
+        lit = endLightParams.z > 0.5 ? netherPortalLook(scene, portalFace.xy, portalFace.zw, dimensionParams.w, endLightParams.z, portalGlow)
+                : lit*portalGlow;
+    }
+    //2026-11-24 (portallook.glsl): the End portal's and gateway's surface (their shader's mark) as a window into space
+    if (endLightParams.z > 0.5 && !fromLod && alphaCode(colour.a) == END_PORTAL_ALPHA_CODE) {
+        vec3 camera = vec3(endSkyParams.y + 0.5, dimensionParams.z, endSkyParams.z + 0.5);
+        vec3 faceNormal = dot(normalWorld, normalWorld) > 0.25 ? normalWorld : vec3(0.0, 1.0, 0.0);
+        lit = endPortalLook(world + camera, dir, faceNormal, 2.0*abs(invVanillaProj[1][1])/float(size.y), dist, dimensionParams.w, endLightParams.z);
+    }
+    if (emission > 0.0) {
+        lit = mix(lit, tintedGlow(scene*lightGlow(colour.rgb, glowParams.x*(emissiveFluid ? FLUID_GLOW_SCALE : 1.0))), emission);
+        //2026-11-24: the Anime Nether's lava and cel fire (netherlook.glsl; 2026-12-02: the lava flows, its shore a glowing rift's edge)
+        if (endLightParams.w > 0.5 && !fromLod) {
+            vec3 netherPos = world + vec3(endSkyParams.y + 0.5, dimensionParams.z, endSkyParams.z + 0.5);
+            if (emissiveFluid) {
+                //2026-12-02: the look's brightness is the glow of
+                // vanilla lava's mean texel (netherLavaPlain), not this texel's, so nothing of the texture shows through it
+                vec3 plainLava = netherLavaPlain();
+                lit = netherLavaLook(p, size, tintedGlow(vanillaToScene(plainLava)*lightGlow(plainLava, glowParams.x*FLUID_GLOW_SCALE)),
+                        dist, 2.0*abs(invVanillaProj[1][1])/float(size.y), netherPos, dimensionParams.w,
+                        dot(normalWorld, normalWorld) > 0.25 ? normalWorld : vec3(0.0, 1.0, 0.0));
+            } else if (alphaCode(colour.a) == FIRE_ALPHA_CODE) {
+                lit = mix(lit, netherFireLook(lit, colour.rgb, netherPos, dimensionParams.w), emission);
+            }
+        }
+    } else if (ore && !cloud && !fromLod && glowParams.y > 0.0) {
+        vec3 base = colour.rgb;
+        bool readable = true;
+        if (hasAlbedo) {
+            base = albedo;
+        } else if (known) {
+            vec3 lmd = lightmapDisplay(block, sky);
+            readable = max(lmd.r, max(lmd.g, lmd.b)) >= ORE_LIGHTMAP_MIN;
+            base = min(colour.rgb/max(lmd, vec3(ORE_LIGHTMAP_MIN)), vec3(1.0));
+        }
+        if (readable) {
+            float speck = oreSpeckAt(p, size, colour.rgb, oreHostStep(size, dist));
+            lit += oreGlow(base, speck, bakedShade(normalWorld), glowParams.y);
+        }
+    }
+    //2026-10-29: polished and metal blocks catch the sun's and the moon's light (blockreflect.glsl; block reflections 1 and 2, slot 33
+    // .z): the sun's at its visibility and this frame's day (slot 23 .w), the moon's at its strength (slot 32 .w), both where the sky
+    // reaches. At 2 the reflection pass adds what they mirror (the mark below)
+    int smoothClass = passRan && !cloud && !fromLod && !emissive && !plant && kind == 0.0 && glowParams.z > 0.5 ? blockCodeClass(alphaCode(colour.a)) : 0;
+#ifdef PBR
+    //Session 9: a texel with a specular map takes its own: its emission, its highlights (and with the PBR reflections on, a mark that
+    // has the reflection pass mirror it; a mirroring metal keeps a share of its diffuse light) in place of the smooth blocks' class. A light
+    // source (vanilla's mark, or a glowing texel) keeps its glow: no highlight or mirror over it (a sea lantern mirrored the night sky)
+    float pbrMarkValue = 0.0;
+    if (pbr && mat.emission > 0.0) {
+        lit = mix(lit, tintedGlow(vanillaToScene(albedo)*lightGlow(albedo, glowParams.x)*PBR_EMISSION_GAIN), mat.emission);
+    }
+    if (pbr && mat.specular && !emissive && mat.emission <= 0.0) {
+        smoothClass = 0;
+        vec3 f0 = pbrF0(mat, albedo);
+        float gate = skyGate(clamp(skyT/15.0, 0.0, 1.0));
+        vec3 sunLit = lightSun.rgb*(clamp(lightShade.w, 0.0, 1.0)*clamp(lt.w, 0.0, 1.0)*gate);
+        vec3 moonLit = moonLightColour.rgb*(MOON_HIGHLIGHT*max(moonLightColour.w, 0.0)*gate);
+        bool mirrors = pbrParams.y > 0.5 && passRan && pbrReflects(mat);
+        if (mirrors && mat.metal >= 0) {
+            lit *= PBR_METAL_DIFFUSE;
+        }
+        lit += pbrHighlight(mat, f0, -dir, a.sun.xyz, sunLit) + pbrHighlight(mat, f0, -dir, -a.sun.xyz, moonLit);
+        if (mirrors) {
+            pbrMarkValue = pbrMark(mat, pbrFilm, albedo);
+        }
+    }
+#endif
+    if (smoothClass > 0 && dot(normalWorld, normalWorld) > 0.25) {
+        float gate = skyGate(clamp(skyT/15.0, 0.0, 1.0));
+        vec3 tint = smoothClass == 2 ? metalTint(colour.rgb) : vec3(1.0);
+        vec3 sunLit = lightSun.rgb*(clamp(lightShade.w, 0.0, 1.0)*clamp(lt.w, 0.0, 1.0)*gate);
+        vec3 moonLit = moonLightColour.rgb*(MOON_HIGHLIGHT*max(moonLightColour.w, 0.0)*gate);
+        lit += blockHighlight(smoothClass, normalWorld, -dir, a.sun.xyz, sunLit, tint)
+                + blockHighlight(smoothClass, normalWorld, -dir, -a.sun.xyz, moonLit, tint);
+    }
+    int debug = int(lightMode.x + 0.5);
+    if (debug >= DEBUG_SKY_VIEW && debug <= DEBUG_SHARE_VIEW) {
+        return vec4(debugView(debug, known, skyT, blockT, share, sunPart), 0.0);
+    }
+    if (debug == DEBUG_SOURCE_VIEW) {
+        return vec4(sourceView(pl.z, fromLod, hasAlbedo), 0.0);
+    }
+    //W4's haze over the view distance: the sky light given to sunShadingAt (the lifted one); water its own unlifted sky light, as W6's
+    // reflection hazes the reflected colour; LOD pixels full
+    float hazeSky = water ? skyShare(sky) : clamp(skyT/15.0, 0.0, 1.0);
+    float amount = hazeAmount(a, known && !cloud ? hazeSky : 1.0, fromLod);
+    //2026-11-10: the sun's glow in front of a surface only
+    // as far as the sun's disc is open on screen (sunopen.glsl; near the sun only)
+    float sunOpen = 1.0;
+    float sunWeight = atmosphereSky(a) ? sunOpenWeight(dot(dir, a.sun.xyz)) : 0.0;
+    if (sunWeight > 0.0) {
+        sunOpen = sunOpenAt(sunOpenShareValue, sunWeight);
+    }
+    lit = applyHazeOpen(a, lit, dir, dist, amount, sunOpen);
+    float border = atmosphereSky(a) ? borderAmount(world, fromLod) : 0.0;
+    if (border > 0.0) {
+        //2026-11-22: into the sky behind it, below the horizon too (skyBelow), so the terrain's edge meets the sky past it
+        lit = mix(lit, skyBelow(a, dir, skyColour(a, dir), glowLobeOpen(a, dir, sunOpen)*glowGain(skyAirMass(dir.y))), border);
+    }
+    if (!cloud) {
+        lit = weatherFogOver(a, lit, dir, dist, amount);
+    }
+    lit = farCloudsOver(a, lit, dir, dist, p);
+    //2026-10-29: a pixel drawn over after the translucent terrain (rain and snow
+    // particles, splashes, ripples) keeps no mark (overdrawn, from main), so it stays as drawn instead of being mirrored over
+    //2026-11-09 (session 2b): from inside water, through the water (or the surface's window)
+    vec3 shown = lit*underwaterExposure();
+    //Session 20: what the wet ground mirrors (its mark; polished, metal and PBR marks keep theirs)
+    float wetMark = wetGround > 0.0 ? wetGroundMark(wetShare(wetGround, wetPuddleShare, normalWorld)) : 0.0;
+    if (cameraUnderwater()) {
+        shown = underwaterView(p, size, dir, dist, false, shown);
+    }
+#ifdef PBR
+    return vec4(shown, passRan && !cloud && !overdrawn
+            ? (kind != 0.0 ? reflectionMark(kind) : (pbrMarkValue < 0.0 ? pbrMarkValue : wetOr(blockReflectionMark(smoothClass, glowParams.z), wetMark))) : 0.0);
+#else
+    return vec4(shown,
+            passRan && !cloud && !overdrawn ? (kind != 0.0 ? reflectionMark(kind) : wetOr(blockReflectionMark(smoothClass, glowParams.z), wetMark)) : 0.0);
+#endif
+}
+
+//2026-11-11: a
+// translucent particle is blended by vanilla over vanilla's own background (its blue sky, its unhazed land) and writes the depth, so
+// the composite lit the blend as a surface at the particle's distance and vanilla's background showed through it. Here such a pixel
+// is taken apart: its cover (alpha) is where the final colour lies between the colour before the particles (colourAfterTranslucent)
+// and the particle's own colour (its albedo, which particle.fsh also writes for translucent fragments, times vanilla's lightmap); the
+// particle is composited as an opaque surface at its colour and laid at that cover over the composite's background, taken from the
+// pixels of the same tile that nothing was drawn over and that showed the same colour before the particles (a cross-bilateral
+// weight on that colour: the sky behind a flake takes the sky's pixels, the hill the hill's). SceneCompositeMath mirrors the steps.
+//Below this squared distance (display values) between the particle's colour and the one behind it its cover cannot be told
+const float PARTICLE_COVER_SPREAD_MIN = 0.0004;
+//A cover at least this is drawn as before: the particle alone
+const float PARTICLE_COVER_OPAQUE = 0.98;
+//A pixel the blend of the particle over what was behind does not explain within this squared distance (display values) is drawn as
+// before: particles overlapping there (a puff of smoke over another, the front one's dark rim chose a full cover: black specks)
+const float PARTICLE_BLEND_RESIDUAL_MAX = 0.0025;
+//The tile pixels' weight: exp(-d²/PARTICLE_BEHIND_MATCH²), d the distance between their colours before the particles and this one's
+const float PARTICLE_BEHIND_MATCH = 0.05;
+//The guess of what lies behind a particle (particleBehindGuess) counts as this much weight among the tile's pixels: where few showed
+// it (a large particle over the whole tile) the guess stands in, and the two blend without a step from one tile to the next
+const float PARTICLE_GUESS_WEIGHT = 0.5;
+const uint COMPOSITE_TILE = 64u;
+
+//The particle's cover where shown is drawn over behind (both display values) by a particle of colour own: shown's share of the way
+// from behind to own (vanilla's blend shown = own a + behind (1 - a)); 1 where the two colours are too close to tell or that blend
+// does not explain shown
+float particleCover(vec3 shown, vec3 behind, vec3 own) {
+    vec3 e = own - behind;
+    float ee = dot(e, e);
+    if (ee < PARTICLE_COVER_SPREAD_MIN) {
+        return 1.0;
+    }
+    float cover = clamp(dot(shown - behind, e)/ee, 0.0, 1.0);
+    vec3 r = shown - behind - e*cover;
+    return dot(r, r) > PARTICLE_BLEND_RESIDUAL_MAX ? 1.0 : cover;
+}
+
+//A pixel drawn over after the translucent terrain whose front fragment wrote the terrain light and its albedo (a particle): its own
+// colour (display values, before vanilla's blend) and cover; false when it covers at least PARTICLE_COVER_OPAQUE (drawn as before)
+bool translucentParticle(ivec2 p, vec3 shown, vec3 behind, out vec3 own, out float cover) {
+    own = shown;
+    cover = 1.0;
+    vec3 t = terrainLightAt(p, texelFetch(mainDepth, p, 0).r);
+    vec3 albedo;
+    if (t.z < 1.5 || !terrainAlbedoAt(p, albedo)) {
+        return false;
+    }
+    own = albedo*lightmapDisplay(t.y, t.x);
+    cover = particleCover(shown, behind, own);
+    return cover < PARTICLE_COVER_OPAQUE;
+}
+
+//The guess of what lies behind a translucent particle where few pixels of its tile showed it: vanilla's colour there hazed and fogged at
+// its own distance (the depth before the translucent terrain), or the sky and its glow where there is none
+vec3 particleBehindGuess(ivec2 p, ivec2 size, vec3 behind) {
+    Atmosphere a = Atmosphere(atmosphereSun, atmosphereSunLight, atmosphereMoonLight, atmosphereDepth, atmosphereAmbient, atmosphereGlow, atmosphereFog,
+            atmosphereFogTint, atmosphereOvercastTint, atmosphereMoonTint);
+    vec3 scene = vanillaToScene(behind);
+    if (!atmosphereOn(a) || abs(a.sun.w - ATMOSPHERE_NO_SKY) < 0.5 || cameraUnderwater()) {
+        return scene*underwaterExposure();
+    }
+    vec2 uv = pixelUvGl(p, size);
+    vec3 dir = normalize(mat3(invView)*viewRay(invVanillaProj, uv));
+    float depth = texelFetch(beforeTranslucent, p, 0).r;
+    if (depth == FAR) {
+        return skyBelow(a, dir, skyColour(a, dir), sunGlow(a, dir));
+    }
+    float dist = length(viewPosition(invVanillaProj, uv, depth));
+    float amount = hazeAmount(a, 1.0, false);
+    return weatherFogOver(a, applyHazeOpen(a, scene, dir, dist, amount, 1.0), dir, dist, amount);
+}
+
+#ifdef SKY_HALF_PASS
+//Session 14 follow-up (Half-resolution Weather & Sky): the far clouds and the aurora at half the size, each texel for its 2x2 block's
+// farthest pixel (the sky if any), the jitter on the half-size grid (on the full one every other pixel of it: diagonal stripes)
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 hs = imageSize(skyHalfCloud);
+    if (any(greaterThanEqual(p, hs))) {
+        return;
+    }
+    ivec2 size = imageSize(sceneOut);
+    ivec2 q = min(p*2, size - 1);
+    float best = texelFetch(mainDepth, q, 0).r;
+    for (int i = 1; i < 4; i++) {
+        ivec2 c = min(p*2 + ivec2(i & 1, i >> 1), size - 1);
+        float d = texelFetch(mainDepth, c, 0).r;
+        if (d > best) {
+            best = d;
+            q = c;
+        }
+    }
+    Atmosphere a = Atmosphere(atmosphereSun, atmosphereSunLight, atmosphereMoonLight, atmosphereDepth, atmosphereAmbient, atmosphereGlow, atmosphereFog,
+            atmosphereFogTint, atmosphereOvercastTint, atmosphereMoonTint);
+    vec3 dir = normalize(mat3(invView)*viewRay(invVanillaProj, pixelUvGl(q, size)));
+    vec3 view;
+    bool scene = scenePosition(q, size, view);
+    float dist = scene ? length(view) : HAZE_MAX_DISTANCE;
+    vec4 m = vec4(0.0);
+    float near = farCloudNear();
+    if (cloudShape.w >= 0.5 && atmosphereSky(a) && dist > near) {
+        if (cloudPainted()) {
+            //2026-11-28: the painted clouds over the sky at half size too (a still picture: no jitter to settle; 0.4 ms less at
+            // 2560x1440), the pixel's angle the half size's
+            m = scene ? vec4(0.0) : paintedClouds(dir, cloudLightDir.xyz, 2.0*abs(invVanillaProj[1][1])/float(hs.y), true);
+        } else {
+            m = farCloudMarch(dir*near, dir, dist - near, cloudLightDir.xyz, interleavedGradientNoise(vec2(p)));
+            m.w += near;
+        }
+    }
+    //2026-11-25: the march's jitter turns every frame and
+    // TAA, whose neighbourhood is a full pixel's, did not settle it at half size (comb teeth on the anime clouds' edges, streaks in the
+    // realistic ones), so the texel keeps HALF_SKY_KEEP of the last frame's clouds where its centre's direction was on screen, read
+    // bilinear from skyHalfHistory; not where that cloud lay beyond this texel's distance (a hill now in front)
+    if (halfParams.z > 0.5) {
+        vec2 centre = vec2(float(2*p.x + 1)/float(size.x), 1.0 - float(2*p.y + 1)/float(size.y));
+        vec3 centreDir = normalize(mat3(invView)*viewRay(invVanillaProj, centre));
+        vec4 clip = cloudPrevClip*vec4(centreDir, 0.0);
+        if (clip.w > 0.0) {
+            vec2 uv = clip.xy/clip.w*0.5 + 0.5;
+            vec2 h = vec2(uv.x, 1.0 - uv.y)*vec2(hs) - 0.5;
+            if (all(greaterThan(h, vec2(-0.5))) && all(lessThan(h, vec2(hs) - 0.5))) {
+                ivec2 b = ivec2(floor(h));
+                vec2 f = h - vec2(b);
+                vec4 last = vec4(0.0);
+                for (int i = 0; i < 4; i++) {
+                    ivec2 o = ivec2(i & 1, i >> 1);
+                    float w = (o.x == 1 ? f.x : 1.0 - f.x)*(o.y == 1 ? f.y : 1.0 - f.y);
+                    last += imageLoad(skyHalfHistory, clamp(b + o, ivec2(0), hs - 1))*w;
+                }
+                if (!(last.z > 0.0 && last.w > min(dist, HALF_SKY_FAR)*HALF_SKY_BEYOND)) {
+                    m = mix(m, last, HALF_SKY_KEEP);
+                }
+            }
+        }
+    }
+    imageStore(skyHalfCloud, p, m);
+    //The aurora as the mean of two of the block's pixels (its diagonal), each with the full size's samples and half a step of jitter apart
+    // (one direction a texel left coarse curved bands of the march's steps at 1280x720), the rays faded where finer than a texel
+    // (2026-11-25: none behind cloud that hides it, AURORA_CLOUD_HIDDEN)
+    vec3 au = vec3(0.0);
+    if (!scene && auroraParams.x > 0.0 && halfParams.y > 0.5 && m.z < AURORA_CLOUD_HIDDEN) {
+        float pixelAngle = 2.0*abs(invVanillaProj[1][1])/float(hs.y);
+        float jitter = fract(interleavedGradientNoise(vec2(p)) + auroraParams.w);
+        for (int k = 0; k < 2; k++) {
+            ivec2 c = min(p*2 + ivec2(k), size - 1);
+            vec3 d = normalize(mat3(invView)*viewRay(invVanillaProj, pixelUvGl(c, size)));
+            float jk = fract(jitter + 0.5*float(k));
+#ifdef ATMOSPHERE_TINTS
+            au += aurora(d, auroraParams, auroraTintLow.rgb, auroraTintMid.rgb, auroraTintTop.rgb, HALF_SKY_AURORA_STEPS, jk, pixelAngle);
+#else
+            au += aurora(d, auroraParams, vec3(1.0), vec3(1.0), vec3(1.0), HALF_SKY_AURORA_STEPS, jk, pixelAngle);
+#endif
+        }
+        au *= 0.5;
+    }
+    imageStore(skyHalfAurora, p, vec4(au, min(dist, HALF_SKY_FAR)));
+}
+#else
+#ifdef HEAT_PASS
+//Session 19: the Nether's heat haze at a quarter of the size (heat.glsl): each texel for the pixel at its top-left corner; the texel's offset
+// is dropped where it would read a nearer surface than its own (no near edge smeared over the shimmering far view)
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 hs = imageSize(heatField);
+    if (any(greaterThanEqual(p, hs))) {
+        return;
+    }
+    ivec2 size = imageSize(sceneOut);
+    ivec2 q = min(p*4, size - 1);
+    vec3 view;
+    float dist = scenePosition(q, size, view) ? length(view) : HEAT_SKY_DISTANCE;
+    vec3 dir = normalize(mat3(invView)*viewRay(invVanillaProj, pixelUvGl(q, size)));
+    //The lava below on screen: the nearest lava pixel (FoliageMarker.EMISSIVE_FLUID_ALPHA) in HEAT_LAVA_TAPS rows below, and its distance
+    float lava = 0.0;
+    float stride = HEAT_LAVA_REACH*float(size.y)/float(HEAT_LAVA_TAPS);
+    for (int k = 0; k <= HEAT_LAVA_TAPS; k++) {
+        ivec2 c = ivec2(q.x, min(q.y + int(float(k)*stride), size.y - 1));
+        if (alphaCode(texelFetch(mainColour, c, 0).a) == EMISSIVE_FLUID_ALPHA_CODE) {
+            vec3 lv;
+            float ld = scenePosition(c, size, lv) ? length(lv) : HEAT_SKY_DISTANCE;
+            lava = heatLavaWeight(float(k)/float(HEAT_LAVA_TAPS), dist, ld);
+            break;
+        }
+    }
+    float heat = heatAmount(dimensionParams.y, dist, dimensionParams.z, dir.y, lava);
+    vec2 offset = vec2(0.0);
+    if (heat > 0.0) {
+        vec2 px = heatOffsetPixels(dir, dimensionParams.w, heat, float(size.y));
+        ivec2 t = clamp(q + ivec2(round(px)), ivec2(0), size - 1);
+        vec3 tv;
+        float td = scenePosition(t, size, tv) ? length(tv) : HEAT_SKY_DISTANCE;
+        offset = td < dist*HEAT_NEARER_KEEP ? vec2(0.0) : px/vec2(size);
+    }
+    imageStore(heatField, p, vec4(offset, heat, 0.0));
+}
+#else
+#ifdef SUN_OPEN_PASS
+//Session 14: the frame's sun open share, by one invocation (dispatched as one group), as compositeAt used to work it out per pixel
+void main() {
+    if (gl_LocalInvocationIndex != 0u) {
+        return;
+    }
+    sunOpenShareValue = sunOpenShare(mainDepth, inverse(invVanillaProj), transpose(mat3(invView)), atmosphereSun.xyz, imageSize(sceneOut),
+            sunExtent(celestial));
+}
+#else
+#ifdef PARTICLE_PASS
+//The tile: each pixel's composite (rgb) and whether nothing was drawn over it (w 1), and its colour before the particles
+shared vec4 tileShown[COMPOSITE_TILE];
+shared vec3 tileBehind[COMPOSITE_TILE];
+
+//Session 14 follow-up (2026-11-12): the translucent particles laid over the background of their tile, after the composite (which drew
+// each as an opaque surface at its own colour and flagged its tile): the steps the composite took in one pass with the tile in shared
+// memory until then. That tile, its barrier and the loop cost every pixel of the composite 0.7 ms (11%) on an AMD iGPU at 1280x720 with
+// no particle on screen. The tile's pixels are the composite's results read back (rgba16f); a particle pixel is never read by another,
+// so the pass writes over the composite's image in place
+void main() {
+    if (particleTile[gl_WorkGroupID.y*gl_NumWorkGroups.x + gl_WorkGroupID.x] == 0u) {
+        return;
+    }
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(sceneOut);
+    uint here = gl_LocalInvocationIndex;
+    bool inside = all(lessThan(p, size));
+    vec4 result = vec4(0.0);
+    vec3 behind = vec3(0.0);
+    bool overdrawn = false;
+    float cover = 1.0;
+    if (inside) {
+        vec4 colour = texelFetch(mainColour, p, 0);
+        behind = texelFetch(colourAfterTranslucent, p, 0).rgb;
+        overdrawn = overdrawnAfterTranslucent(behind, colour.rgb);
+        vec3 own;
+        if (!(overdrawn && translucentParticle(p, colour.rgb, behind, own, cover))) {
+            cover = 1.0;
+        }
+        result = imageLoad(sceneOut, p);
+    }
+    //Every invocation of a flagged tile reaches the barrier: the tile's composite where nothing was drawn over it
+    tileShown[here] = vec4(result.rgb, inside && !overdrawn ? 1.0 : 0.0);
+    tileBehind[here] = behind;
+    barrier();
+    if (!inside || !(cover < PARTICLE_COVER_OPAQUE)) {
+        return;
+    }
+    vec3 sum = particleBehindGuess(p, size, behind)*PARTICLE_GUESS_WEIGHT;
+    float weight = PARTICLE_GUESS_WEIGHT;
+    for (uint i = 0u; i < COMPOSITE_TILE; i++) {
+        vec4 t = tileShown[i];
+        if (t.w > 0.5) {
+            vec3 d = tileBehind[i] - behind;
+            float w = exp(-dot(d, d)/(PARTICLE_BEHIND_MATCH*PARTICLE_BEHIND_MATCH));
+            sum += t.rgb*w;
+            weight += w;
+        }
+    }
+    result.rgb = mix(sum/weight, result.rgb, cover);
+    imageStore(sceneOut, p, result);
+}
+#else
+//The composite: one pixel each. A translucent particle is composited as an opaque surface at its own colour and its tile flagged for
+// the .PARTICLES pass, which lays it over its background
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(sceneOut);
+    if (any(greaterThanEqual(p, size))) {
+        return;
+    }
+    vec4 colour = texelFetch(mainColour, p, 0);
+    vec3 behind = texelFetch(colourAfterTranslucent, p, 0).rgb;
+    bool overdrawn = overdrawnAfterTranslucent(behind, colour.rgb);
+    vec3 own;
+    float cover;
+    if (overdrawn && translucentParticle(p, colour.rgb, behind, own, cover)) {
+        colour = vec4(own, 1.0);
+        particleTile[gl_WorkGroupID.y*gl_NumWorkGroups.x + gl_WorkGroupID.x] = 1u;
+    }
+    vec4 composite = compositeAt(p, size, colour, overdrawn);
+    //2026-11-24: the End's light pillar over the exit portal (endsky.glsl endPillar) in front of what lies behind it
+    if (endSkyParams.x > 0.5 && endSkyParams.w > -1e8) {
+        vec3 view;
+        bool fromLod;
+        float far = scenePositionFrom(p, size, view, fromLod) ? length(view) : 1e9;
+        vec3 dir = normalize(mat3(invView)*viewRay(invVanillaProj, pixelUvGl(p, size)));
+        float pixelAngle = 2.0*abs(invVanillaProj[1][1])/float(size.y);
+        float top = floor(endSkyParams.w);
+        vec3 rel = vec3(endSkyParams.y, dimensionParams.z - top, endSkyParams.z);
+        composite.rgb += endPillar(rel, dir, far, pixelAngle, (endSkyParams.w - top)*1024.0, dimensionParams.w, endLightParams.x)*underwaterExposure();
+    }
+    imageStore(sceneOut, p, composite);
+}
+#endif
+#endif
+#endif
+#endif
