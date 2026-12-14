@@ -22,7 +22,7 @@ import java.util.List;
  * accent at its left) under the entry's on / off switch when it has one (OptionPage.getMasterSwitch), the page's list (with its header,
  * PageHeader, above it), and a footer with Undo, Apply and Done. The
  * window is framed as Minecraft's own (a black outline, a highlight inside its top and left) over a dimmed screen. VOptionScreen hands it
- * every event while it is open; its lists are the pages' own (VOptionScreen.buildLists sizes them to contentBox).
+ * every event while it is open; its lists are the pages' own (VOptionScreen.buildLists sizes them to contentBox()).
  */
 public class SettingsModal {
     /** The window's box, the sidebar's right edge, the footer's top, and the content's box (the page's header and its list). */

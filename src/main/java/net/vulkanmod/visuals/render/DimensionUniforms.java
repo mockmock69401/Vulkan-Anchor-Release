@@ -6,7 +6,7 @@ import net.vulkanmod.visuals.vk.LooseUniformWriter;
  * 2026-11-13 (shader roadmap session 19): the composite's
  * DIMENSION slot (62, scene_copy.comp dimensionParams): x the End's galaxy strength (galaxy.glsl; 0 outside the End), y the Nether's heat
  * haze strength (heat.glsl, the composite's .HEAT build; 0 outside an ultra-warm dimension), z the camera's world y, w the time in seconds
- * wrapped at HeatMath.HEAT_TIME_WRAP. Strengths are the settings' ratios (1 = 100%); the post-process off gives off.
+ * wrapped at HeatMath.HEAT_TIME_WRAP. Strengths are the settings' ratios (1 = 100%); the post-process off gives off().
  */
 public final class DimensionUniforms {
     public static final int COPY_DIMENSION = 62;

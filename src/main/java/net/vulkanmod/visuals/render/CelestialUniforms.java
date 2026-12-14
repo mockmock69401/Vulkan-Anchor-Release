@@ -13,7 +13,7 @@ import net.vulkanmod.visuals.vk.LooseUniformWriter;
  * <li>2026-11-10 (session 8, the colour pickers: ShaderColours): AURORA_TINTS (composite 54..56, reflection 32..34): rgb the tints of the
  * aurora's lower fringe, main body and top colours (aurora.glsl auroraColour; in the End all three the End colour's, in the Overworld the
  * three picked ones), w 0; WATER_TINT (composite 57): rgb the tint of deep water's body colour (water.glsl waterColour), w 0. Exactly 1 at
- * the defaults, and in off.</li>
+ * the defaults, and in off().</li>
  * <li>Session 8 follow-up: GLOW_TINT (composite 59): rgb the picked torch light colour's tint (ShaderColours BLOCK_LIGHT) on the glow of
  * light sources' bright texels and of LabPBR emissive texels, so they glow in the colour of the light they cast, w 0; read by the .TINTED
  * builds only, like the others.</li>

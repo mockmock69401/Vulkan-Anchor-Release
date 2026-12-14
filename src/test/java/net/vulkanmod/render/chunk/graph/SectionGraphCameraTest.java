@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * 2026-10-31: Bosses Rise moves the cinematic camera by overriding
- * Camera.getPosition only; getBlockPosition kept the player's block. The graph started its search there, a section beside and
+ * Camera.getPosition() only; getBlockPosition() kept the player's block. The graph started its search there, a section beside and
  * behind the cinematic camera, which the frustum rejected, so no terrain and no entity was drawn for the whole cutscene.
  */
 class SectionGraphCameraTest {
