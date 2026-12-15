@@ -41,6 +41,11 @@ class WaterSurfaceSearchTest {
         public float height(int x, int y, int z) {
             return 0.9f;
         }
+
+        public int skyFrom(int x, int z) {
+            for (int y = 400; y >= 0; y--) if (water(x, y, z) || solid(x, y, z)) return y + 1;
+            return 0;
+        }
     }
 
     /** Water from y 0 to 9 over x, z 0..30; a stone roof at y 10 over x >= 10 (an opening over x 0..9). */
@@ -99,6 +104,26 @@ class WaterSurfaceSearchTest {
         w.fill(w.water, 16, 10, 15, 16, 14, 15);
         WaterSurfaceSearch.Result r = find(w, 14.5, 4.0, 15.5);
         assertEquals(14.9f - 4.0f, r.surfaceUp(), 1e-4f);
+    }
+
+    /**
+     * 2026-12-15: a flooded cave (water up to y 9 under a stone roof y 10..15) with a one-block hole dug up into the roof at (14, 10, 15):
+     * water does not rise into it, so it holds air with stone over it. Under the hole the column is still capped.
+     */
+    @Test
+    void anAirPocketInTheRoofIsNotAnOpenSurface() {
+        World w = new World();
+        w.fill(w.water, 0, 0, 0, 30, 9, 30);
+        w.fill(w.solid, 0, 10, 0, 30, 15, 30);
+        w.clear(w.solid, 14, 10, 15, 14, 10, 15);
+        WaterSurfaceSearch.Result r = find(w, 14.5, 4.0, 15.5);
+        assertTrue(r.capped(), "the hole's air has the roof over it");
+        assertEquals(0f, r.surfaceUp(), 0f, "no open surface anywhere");
+        //The same hole dug through the roof: open
+        w.clear(w.solid, 14, 11, 15, 14, 15, 15);
+        WaterSurfaceSearch.Result open = find(w, 14.5, 4.0, 15.5);
+        assertFalse(open.capped());
+        assertEquals(9.9f - 4.0f, open.surfaceUp(), 1e-4f);
     }
 
     @Test

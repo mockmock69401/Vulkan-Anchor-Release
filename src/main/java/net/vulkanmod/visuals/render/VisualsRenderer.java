@@ -287,6 +287,11 @@ public final class VisualsRenderer {
                 pos.set(x, y, z);
                 return level.getFluidState(pos).getHeight(level, pos);
             }
+
+            @Override
+            public int skyFrom(int x, int z) {
+                return level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
+            }
         };
     }
 

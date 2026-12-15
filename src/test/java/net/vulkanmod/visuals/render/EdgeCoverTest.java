@@ -69,13 +69,18 @@ class EdgeCoverTest {
         }
 
         @Override
+        public boolean fluid(int x, int y, int z) {
+            return false;
+        }
+
+        @Override
         public float[] sprite(int x, int y, int z) {
             return null;
         }
     }
 
     private static FloatBuffer run(EdgeCover.Blocks world, int ox, int oy, int oz) {
-        FloatBuffer out = FloatBuffer.allocate(16 * EdgeCover.FLOATS_PER_QUAD);
+        FloatBuffer out = FloatBuffer.allocate(16 * 8 * EdgeCover.FLOATS_PER_QUAD);
         EdgeCover.quads(new EdgeCover.Face(0, 0, 0, EdgeCover.POS_X), world, STONE, ox, oy, oz, out);
         return out;
     }
@@ -116,6 +121,11 @@ class EdgeCoverTest {
     void deepSectionsAreCoveredWholeAndSkyHighOnesNotAtAll() {
         EdgeCover.Blocks high = new World() {
             @Override
+            public boolean full(int x, int y, int z) {
+                return y < 40 && !this.open.contains(key(x, y, z));
+            }
+
+            @Override
             public int surface(int x, int z) {
                 return 40;
             }
@@ -130,6 +140,66 @@ class EdgeCoverTest {
             }
         };
         assertEquals(0, run(low, 0, 0, 0).position(), "above the surface: sky, nothing to cover");
+    }
+
+    /**
+     * 2026-12-15 (a slab hung under each sky island at the edge): a floating island y 10..13 over open air y 0..9 the sky lights
+     * (ground below the section); the column's surface is the island's top, 14. Only the island is covered; a lake (water, lit) and a
+     * cave (dark air) under it are covered as before.
+     */
+    @Test
+    void openAirUnderASkyIslandIsNotWalled() {
+        class Island extends World {
+            @Override
+            public boolean full(int x, int y, int z) {
+                return y >= 10 && y < 14;
+            }
+
+            @Override
+            public int surface(int x, int z) {
+                return 14;
+            }
+
+            @Override
+            public int sky(int x, int y, int z) {
+                return y >= 14 ? 15 : y < 10 ? 12 : 0;
+            }
+        }
+        FloatBuffer out = run(new Island(), 0, 0, 0);
+        assertEquals(16 * EdgeCover.FLOATS_PER_QUAD, out.position(), "one quad a column: the island's");
+        for (int q = 0; q < 16; q++) {
+            int o = q * EdgeCover.FLOATS_PER_QUAD;
+            assertEquals(10, out.get(o + 1), "from the island's bottom");
+            assertEquals(4, out.get(o + 3), "to its top");
+            assertEquals(15, out.get(o + 8), "lit as the surface");
+        }
+        FloatBuffer wet = run(new Island() {
+            @Override
+            public boolean fluid(int x, int y, int z) {
+                return y < 10;
+            }
+        }, 0, 0, 0);
+        assertEquals(16 * EdgeCover.FLOATS_PER_QUAD, wet.position());
+        assertEquals(14, wet.get(3), "water under it: the whole column, as before");
+        FloatBuffer cave = run(new Island() {
+            @Override
+            public int sky(int x, int y, int z) {
+                return y >= 14 ? 15 : 0;
+            }
+        }, 0, 0, 0);
+        assertEquals(14, cave.get(3), "dark air under it is a cave: the whole column, as before");
+        //A cave pocket between two lit runs: split around the lit air only
+        FloatBuffer split = run(new Island() {
+            @Override
+            public int sky(int x, int y, int z) {
+                return y >= 14 ? 15 : y >= 4 && y < 10 ? 12 : 0;
+            }
+        }, 0, 0, 0);
+        assertEquals(2 * 16 * EdgeCover.FLOATS_PER_QUAD, split.position());
+        assertEquals(0, split.get(1));
+        assertEquals(4, split.get(3), "the dark air y 0..3");
+        assertEquals(10, split.get(EdgeCover.FLOATS_PER_QUAD + 1));
+        assertEquals(4, split.get(EdgeCover.FLOATS_PER_QUAD + 3), "the island y 10..13");
     }
 
     @Test

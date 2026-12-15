@@ -19,6 +19,9 @@ public final class WaterSurfaceSearch {
 
         /** The fluid height of a water block (0..1 of the block). */
         float height(int x, int y, int z);
+
+        /** The lowest height of column (x, z) with nothing above it (vanilla's WORLD_SURFACE heightmap). */
+        int skyFrom(int x, int z);
     }
 
     /** The surface above the eye (blocks, 0 none) and whether the eye's own column is capped. */
@@ -29,7 +32,11 @@ public final class WaterSurfaceSearch {
     private WaterSurfaceSearch() {
     }
 
-    /** The open top of column (x, z) rising from y (a water block), as a world height; NaN where capped or past scan blocks. */
+    /**
+     * The open top of column (x, z) rising from y (a water block), as a world height; NaN where capped or past scan blocks. Capped
+     * counts a solid block anywhere over the water's top, not only on it. 2026-12-15 (a one-block hole dug up into a flooded cave's roof): water does not
+     * rise into it, so it holds air with the roof's stone over it, and that air was taken for the open surface.
+     */
     static double openTop(Probe p, int x, int y, int z, int scan, int maxBuild) {
         if (!p.water(x, y, z)) return Double.NaN;
         int top = y;
@@ -40,7 +47,10 @@ public final class WaterSurfaceSearch {
                 top = up;
                 continue;
             }
-            if (p.solid(x, up, z)) return Double.NaN;
+            int sky = Math.min(p.skyFrom(x, z), maxBuild);
+            for (int above = up; above < sky; above++, i++) {
+                if (i >= scan || p.solid(x, above, z)) return Double.NaN;
+            }
             return top + p.height(x, top, z);
         }
         return Double.NaN;
