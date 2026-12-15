@@ -430,6 +430,8 @@
   "vulkanmod.visuals.colour_moon.tooltip": "The round moon and its reflection in water, and the colour of moonlight on the ground (Light Colour on the Lighting page sets how strong)",
   "vulkanmod.visuals.colour_block_light": "Torch Light",
   "vulkanmod.visuals.colour_block_light.tooltip": "The colour of torches and other lights, and of glowing lava and glowstone",
+  "vulkanmod.visuals.colour_soul_light": "Soul Light",
+  "vulkanmod.visuals.colour_soul_light.tooltip": "The colour of the light soul torches, soul lanterns and soul fire cast around them; where a brighter light is nearer, its own colour stays. Needs Torch Light Colour above 0",
   "vulkanmod.visuals.colour_cave": "Cave Light",
   "vulkanmod.visuals.colour_cave.tooltip": "The light in caves and interiors, where little sky light reaches; right at a light source its own colour stays. White leaves them as they are",
   "vulkanmod.visuals.colour_aurora_main": "Aurora Body",

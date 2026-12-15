@@ -255,6 +255,11 @@ public class VisualsConfig {
             if (!json.has(colourField(Colour.CAVE))) absent.add(Colour.CAVE);
             ColourPresets.moveOldHorror(c, absent);
         }
+        //2026-12-15: a file saved before the soul light colour on a palette takes the palette's (so it stays on it); after the old palettes'
+        // moves (they compare the rows they knew, without it) and before every check below that compares today's rows
+        if (!json.has(colourField(Colour.SOUL_LIGHT)) && ColourPresets.isLevel(c.colourPreset)) {
+            c.setColour(Colour.SOUL_LIGHT, ColourPresets.value(Colour.SOUL_LIGHT, c.colourPreset));
+        }
         //2026-11-23: a file saved before the End sky setting takes its palette's (the default, Space, on Horror and Custom); after the
         // palettes' new numbers, and before every palette check below, so they find it on its palette's
         if (!json.has("endSky")) c.endSky = ColourPresets.endSky(c.colourPreset, DimensionUniforms.END_SKY_SPACE);
@@ -372,6 +377,7 @@ public class VisualsConfig {
             case PARTICLE_AMBIENT -> this.colourParticleAmbient;
             case PARTICLE_COMBAT -> this.colourParticleCombat;
             case CAVE -> this.colourCave;
+            case SOUL_LIGHT -> this.colourSoulLight;
         } & 0xFFFFFF;
     }
 
@@ -408,6 +414,7 @@ public class VisualsConfig {
             case PARTICLE_AMBIENT -> this.colourParticleAmbient = v;
             case PARTICLE_COMBAT -> this.colourParticleCombat = v;
             case CAVE -> this.colourCave = v;
+            case SOUL_LIGHT -> this.colourSoulLight = v;
         }
     }
 
@@ -808,6 +815,8 @@ public class VisualsConfig {
     public int colourParticleCombat = Colour.PARTICLE_COMBAT.defaultRgb();
     /** 2026-11-24: caves' and interiors' light (Colour.CAVE). */
     public int colourCave = Colour.CAVE.defaultRgb();
+    /** 2026-12-15: soul fire's light (Colour.SOUL_LIGHT). */
+    public int colourSoulLight = Colour.SOUL_LIGHT.defaultRgb();
     public int revision = REVISION;
     public transient int lightDebug = 0;
     /** 2026-10-23 prototype (TerrainLightTarget): the terrain light for vanilla pixels; static, so it is neither saved nor an option (the pilot's set reaches it). */

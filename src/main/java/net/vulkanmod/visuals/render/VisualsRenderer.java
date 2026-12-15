@@ -137,6 +137,8 @@ public final class VisualsRenderer {
     private double flowSeconds;
     /** 2026-11-13 (session 19): the nether portals around the camera (their violet light and glow). */
     private final PortalLights portals = new PortalLights();
+    //2026-12-15: the soul light sources around the camera (SoulLights)
+    private final SoulLights souls = new SoulLights();
     /** 2026-11-09 (session 5): the aurora's climate share at the camera (CelestialUniforms.follow) and when it was last followed. */
     private float climate = Float.NaN;
     /** 2026-12-13: the End biome tint followed (EndBiomeTint; null: none yet), and when it was last followed. */
@@ -1073,6 +1075,10 @@ public final class VisualsRenderer {
             //Session 19: the nether portals near the camera (their light and glow)
             this.post.preparePortals(settings.portalGlow() > 0 ? this.portals.update(level, camera.x, camera.y, camera.z) : java.util.List.of(),
                     camera.x, camera.y, camera.z, settings.portalGlow());
+            //2026-12-15: the soul light sources near the camera (their light in the soul light colour; with the block light colour on)
+            boolean soulOn = settings.blockLightColour() > 0;
+            this.post.prepareSouls(soulOn ? this.souls.update(level, camera.x, camera.y, camera.z) : java.util.List.of(), camera.x, camera.y,
+                    camera.z, (settings.colours() != null ? settings.colours() : ShaderColours.DEFAULT).rgb(ShaderColours.Colour.SOUL_LIGHT), soulOn);
             //2026-11-10 (session 8): with the picked block light and moon colours (slots 31, 32)
             LightingUniforms.Values lighting = LightingUniforms.compute(settings, this.lightingChoice, this.atmosphere, serial,
                     atmosphere.lodValid(), this.skyExposure.value(), copies, hasSkyLight, moonStrength(settings, level)).tinted(settings.colours())

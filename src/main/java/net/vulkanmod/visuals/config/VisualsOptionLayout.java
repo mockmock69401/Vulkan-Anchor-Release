@@ -411,6 +411,7 @@ public final class VisualsOptionLayout {
                             colour(Colour.SHADE_LIGHT, null),
                             colour(Colour.MOON, null),
                             colour(Colour.BLOCK_LIGHT, null),
+                            colour(Colour.SOUL_LIGHT, null),
                             colour(Colour.CAVE, null))),
                     new Block("colours_aurora", List.of(
                             colour(Colour.AURORA_MAIN, "aurora"),
