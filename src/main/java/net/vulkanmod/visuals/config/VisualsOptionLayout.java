@@ -487,9 +487,9 @@ public final class VisualsOptionLayout {
         throw new IllegalArgumentException(key);
     }
 
-    /** The value a fresh VisualsConfig has (the reset). */
+    /** The value the defaults have (the reset; VisualsConfig.defaults: the Ethereal palette since 2026-12-15). */
     public static int defaultValue(Item item) {
-        return get(new VisualsConfig(), item);
+        return get(VisualsConfig.defaults(), item);
     }
 
     /** The setting's value in the screen's units (percent, blocks, a choice's index, a switch as 1 or 0), kept in its range. */

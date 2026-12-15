@@ -1,6 +1,7 @@
 package net.vulkanmod.visuals.render;
 
 import net.vulkanmod.visuals.config.PostOn;
+import net.vulkanmod.visuals.config.ColourPresets;
 import net.vulkanmod.visuals.config.VisualsConfig;
 import net.vulkanmod.visuals.config.VisualsOptionLayout;
 import net.vulkanmod.visuals.vk.shader.ShaderFiles;
@@ -473,7 +474,9 @@ class RealisticCloudTest {
         assertEquals("far_clouds", style.requires());
         assertEquals("cloud_style", coverage.requires());
         assertEquals("cloud_style", quality.requires());
-        assertEquals(CloudMath.STYLE_VANILLA, VisualsOptionLayout.defaultValue(style), "the vanilla shape stays the default");
+        assertEquals(CloudMath.STYLE_VANILLA, VisualsOptionLayout.get(new VisualsConfig(), style), "the field's own value: the vanilla shape");
+        //2026-12-15: the defaults are the Ethereal palette's, which picks its watercolour clouds
+        assertEquals(ColourPresets.clouds(ColourPresets.ANIME), VisualsOptionLayout.defaultValue(style));
         assertEquals(100, VisualsOptionLayout.defaultValue(coverage));
         assertEquals(1, VisualsOptionLayout.defaultValue(quality), "medium");
         assertEquals(PostProcessSettings.CLOUD_COVERAGE_MAX, coverage.max());

@@ -29,6 +29,12 @@ public class CyclingOptionWidget extends OptionWidget<CyclingOption<?>> {
     }
 
     public void renderControls(double mouseX, double mouseY) {
+        //2026-12-15: a choice with a backdrop (the colour palette) shows the shown one's gradient behind its value, rounded, no edge
+        int[] backdrop = this.option.backdrop();
+        if (backdrop != null) {
+            GuiRenderer.roundedGradientH(this.controlX, this.y + 1, this.controlX + this.controlWidth, this.y + this.height - 1, VTheme.RADIUS_SM,
+                    backdrop[0], backdrop[1]);
+        }
         this.renderBars();
 
         this.leftButton.setStatus(option.index() > 0);
@@ -55,6 +61,11 @@ public class CyclingOptionWidget extends OptionWidget<CyclingOption<?>> {
         //2026-12-06: the dashboard's design: the choice's place light on a dim track
         int color = VTheme.TRACK;
         int activeColor = this.active ? VTheme.CONTROL : VTheme.FG_DISABLED;
+        //On a backdrop the marks are the text's colour (the track's grey is lost on it)
+        if (this.option.backdrop() != null) {
+            color = VTheme.alpha(VTheme.FG, VTheme.BACKDROP_MARK_ALPHA);
+            activeColor = this.active ? VTheme.FG : VTheme.alpha(VTheme.FG, VTheme.BACKDROP_MARK_ALPHA);
+        }
 
         if (barWidth <= 0)
             return;
@@ -137,14 +148,15 @@ public class CyclingOptionWidget extends OptionWidget<CyclingOption<?>> {
             float f = this.isHovered(mouseX, mouseY) && this.active ? 5.0f : 4.5f;
 
             int color;
+            boolean onBackdrop = CyclingOptionWidget.this.option.backdrop() != null;
             if (this.isHovered(mouseX, mouseY) && this.active) {
                 color = HOVERED_COLOR;
             }
             else if (this.active) {
-                color = ACTIVE_COLOR;
+                color = onBackdrop ? VTheme.FG : ACTIVE_COLOR;
             }
             else {
-                color = INACTIVE_COLOR;
+                color = onBackdrop ? VTheme.alpha(VTheme.FG, VTheme.BACKDROP_MARK_ALPHA - 0.2f) : INACTIVE_COLOR;
             }
 
             float[][] vertices = getVertices(f);

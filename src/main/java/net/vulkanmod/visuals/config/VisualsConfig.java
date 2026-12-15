@@ -170,18 +170,18 @@ public class VisualsConfig {
      */
     public static VisualsConfig read(Path file) {
         VisualsConfig c = new VisualsConfig();
-        if (!Files.isRegularFile(file)) return c;
+        if (!Files.isRegularFile(file)) return defaults();
         JsonObject json;
         try (Reader r = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             JsonElement root = JsonParser.parseReader(r);
             if (root == null || !root.isJsonObject()) {
                 LOGGER.warn("Visuals settings {} is not a JSON object, using the defaults", file);
-                return c;
+                return defaults();
             }
             json = root.getAsJsonObject();
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("Visuals settings {} cannot be read, using the defaults: {}", file, e.toString());
-            return c;
+            return defaults();
         }
         for (Field f : VisualsConfig.class.getFields()) {
             int mod = f.getModifiers();
@@ -431,6 +431,17 @@ public class VisualsConfig {
             }
         }
         return b.toString();
+    }
+
+    /**
+     * 2026-12-15: the settings a first start
+     * (no file) and Reset give: every field's own value, on the Ethereal palette (ColourPresets.ANIME: its colours, looks, clouds, stars
+     * and End sky). A field's own value stays the base every older file's missing field and every palette move is read against.
+     */
+    public static VisualsConfig defaults() {
+        VisualsConfig c = new VisualsConfig();
+        ColourPresets.apply(c, ColourPresets.ANIME);
+        return c;
     }
 
     /** 2026-11-25 (DimensionSkies): a copy with every setting (every public instance field) the same. */

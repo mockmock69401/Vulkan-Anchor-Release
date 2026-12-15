@@ -142,10 +142,13 @@ class VisualsConfigTest {
 
     @Test
     void missingPartialAndUnreadableFiles(@TempDir Path dir) throws Exception {
-        VisualsConfig defaults = new VisualsConfig();
+        //2026-12-15: no file is the defaults, on the Ethereal palette; a file's missing field keeps the field's own value
         VisualsConfig missing = VisualsConfig.read(dir.resolve("none.json"));
-        assertSameValues(defaults, missing);
+        assertSameValues(VisualsConfig.defaults(), missing);
+        assertEquals(ColourPresets.ANIME, missing.colourPreset);
+        assertEquals(VisualsPresets.validated(missing), missing.preset, "the performance preset stays a level with the palette's clouds");
         assertEquals(VisualsConfig.currentRevision(), missing.revision);
+        VisualsConfig defaults = new VisualsConfig();
 
         Path partial = dir.resolve("partial.json");
         //2026-11-13: not a palette setting (the tone block now is, and a changed one shows the palette as Custom)
@@ -161,13 +164,13 @@ class VisualsConfigTest {
 
         Path junk = dir.resolve("junk.json");
         Files.writeString(junk, "this is not json {{{");
-        assertSameValues(defaults, VisualsConfig.read(junk));
+        assertSameValues(VisualsConfig.defaults(), VisualsConfig.read(junk));
         Files.writeString(junk, "");
-        assertSameValues(defaults, VisualsConfig.read(junk));
+        assertSameValues(VisualsConfig.defaults(), VisualsConfig.read(junk));
         Files.writeString(junk, "[1,2,3]");
-        assertSameValues(defaults, VisualsConfig.read(junk));
+        assertSameValues(VisualsConfig.defaults(), VisualsConfig.read(junk));
         Files.write(junk, new byte[]{(byte) 0xff, (byte) 0xfe, 0, 1});
-        assertSameValues(defaults, VisualsConfig.read(junk));
+        assertSameValues(VisualsConfig.defaults(), VisualsConfig.read(junk));
         Files.writeString(junk, "{\"exposure\": \"loud\"}");
         VisualsConfig loud = VisualsConfig.read(junk);
         assertEquals(VisualsPresets.CUSTOM, loud.preset, "an object without the preset field is Custom");
