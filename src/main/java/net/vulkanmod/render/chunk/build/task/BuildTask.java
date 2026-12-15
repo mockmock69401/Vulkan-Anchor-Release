@@ -115,8 +115,9 @@ public class BuildTask extends ChunkTask {
                         visGraph.setOpaque(blockPos);
                     }
 
+                    BlockEntity blockEntity = null;
                     if (blockState.hasBlockEntity()) {
-                        BlockEntity blockEntity = this.region.getBlockEntity(blockPos);
+                        blockEntity = this.region.getBlockEntity(blockPos);
                         if (blockEntity != null) {
                             this.handleBlockEntity(compileResult, blockEntity);
                         }
@@ -140,6 +141,8 @@ public class BuildTask extends ChunkTask {
                         // chunk builder takes them. ItemBlockRenderTypes.getChunkRenderType said SOLID for a model whose JSON names
                         // render_type cutout, and a multipart model returns no quads for a type its parts do not have.
                         BakedModel model = blockRenderer.blockModel(blockState);
+                        //2026-12-15: a block entity OBE meshes takes the model OBE picks for it (ObeModels)
+                        if (blockEntity != null) model = net.vulkanmod.compat.ObeModels.corrected(blockState, blockEntity, model);
                         ModelData modelData = blockRenderer.modelData(model, blockState, blockPos);
                         //Session 23: a FRAPI model (Continuity's, Snow! Real Magic's) draws through vanilla's block renderer, layer by layer
                         // as Forge's chunk builder asks it (the renderer emits each layer's quads for its render type)

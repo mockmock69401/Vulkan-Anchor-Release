@@ -44,6 +44,9 @@ public final class EdgeCover {
 
         int sky(int x, int y, int z);
 
+        /** The cell holds a fluid (water, lava). */
+        boolean fluid(int x, int y, int z);
+
         int block(int x, int y, int z);
 
         /** The block's atlas sprite {u0, v0, u1, v1}; null for an open cell. */
@@ -72,7 +75,10 @@ public final class EdgeCover {
     /**
      * Writes the face's cover quads relative to (ox, oy, oz); returns the quads written. 2026-10-17 (second CTE2 report: the caves
      * still showed through the per-block cover): one stone quad a column from the section's bottom to the surface, lit by the
-     * surface's sky light, so nothing of what is behind it shows.
+     * surface's sky light, so nothing of what is behind it shows. 2026-12-15: the surface of a column
+     * under a floating island is the island's top, so the open air under the island was walled too. A cell the sky lights that holds
+     * no block or fluid (open air outside, not a cave) is left open, the column's cover split around it; a cave (no sky light) is
+     * still covered whole.
      */
     public static int quads(Face face, Blocks blocks, float[] stone, int ox, int oy, int oz, FloatBuffer out) {
         int dir = face.dir();
@@ -89,12 +95,24 @@ public final class EdgeCover {
             if (top <= baseY) continue;//sky above the surface
             float a = (alongX ? z : x) - (alongX ? oz : ox);
             float p = plane - (alongX ? ox : oz);
-            if (alongX) out.put(p).put(baseY - oy).put(a);
-            else out.put(a).put(baseY - oy).put(p);
-            out.put(top - baseY).put(stone[0]).put(stone[1]).put(stone[2]).put(stone[3])
-                    .put(blocks.sky(x, surface, z)).put(0).put(shade).put(dir);
-            quads++;
+            int sky = blocks.sky(x, surface, z);
+            int from = baseY;
+            for (int y = baseY; y <= top; y++) {
+                if (y < top && !outside(blocks, x, y, z)) continue;
+                if (y > from) {
+                    if (alongX) out.put(p).put(from - oy).put(a);
+                    else out.put(a).put(from - oy).put(p);
+                    out.put(y - from).put(stone[0]).put(stone[1]).put(stone[2]).put(stone[3]).put(sky).put(0).put(shade).put(dir);
+                    quads++;
+                }
+                from = y + 1;
+            }
         }
         return quads;
+    }
+
+    /** Open air the sky lights: no block that culls, no fluid, sky light (a cave has none). */
+    static boolean outside(Blocks blocks, int x, int y, int z) {
+        return !blocks.full(x, y, z) && !blocks.fluid(x, y, z) && blocks.sky(x, y, z) > 0;
     }
 }

@@ -250,7 +250,8 @@ public final class VkEdgeCover {
         if (faces.isEmpty()) return true;
         LevelBlocks blocks = new LevelBlocks(level);
         float[] stone = blocks.spriteOf(Blocks.STONE.defaultBlockState());
-        FloatBuffer scratch = FloatBuffer.allocate(16 * EdgeCover.FLOATS_PER_QUAD);
+        //a column split around open air is up to 8 quads (EdgeCover.quads)
+        FloatBuffer scratch = FloatBuffer.allocate(16 * 8 * EdgeCover.FLOATS_PER_QUAD);
         long buildUntil = System.nanoTime() + BUILD_NANOS;
         for (Map.Entry<EdgeCover.Face, RenderSection> e : faces.entrySet()) {
             if (this.built.containsKey(e.getKey())) continue;
@@ -481,6 +482,11 @@ public final class VkEdgeCover {
         @Override
         public int block(int x, int y, int z) {
             return this.level.getBrightness(LightLayer.BLOCK, this.pos.set(x, y, z));
+        }
+
+        @Override
+        public boolean fluid(int x, int y, int z) {
+            return !this.level.getFluidState(this.pos.set(x, y, z)).isEmpty();
         }
 
         @Override
