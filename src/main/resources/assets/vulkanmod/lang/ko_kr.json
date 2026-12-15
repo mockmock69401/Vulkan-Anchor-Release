@@ -346,6 +346,8 @@
   "vulkanmod.visuals.colour_moon.tooltip": "둥근 달과 물에 비친 달, 땅에 닿는 달빛의 색 (달빛 세기는 조명 페이지의 빛 색)",
   "vulkanmod.visuals.colour_block_light": "횃불 빛",
   "vulkanmod.visuals.colour_block_light.tooltip": "횃불 같은 광원과 용암, 발광석 빛의 색",
+  "vulkanmod.visuals.colour_soul_light": "영혼 빛",
+  "vulkanmod.visuals.colour_soul_light.tooltip": "영혼 횃불, 영혼 랜턴, 영혼 불이 주변에 비추는 빛의 색. 더 밝은 다른 광원이 가까우면 그 광원의 색이 남습니다. 횃불빛 색이 0보다 클 때 적용됩니다",
   "vulkanmod.visuals.colour_cave": "동굴 빛",
   "vulkanmod.visuals.colour_cave.tooltip": "하늘빛이 거의 닿지 않는 동굴과 실내의 빛 색. 광원 바로 옆은 원래 색이 남습니다. 흰색이면 바꾸지 않습니다",
   "vulkanmod.visuals.colour_aurora_main": "오로라 몸통",

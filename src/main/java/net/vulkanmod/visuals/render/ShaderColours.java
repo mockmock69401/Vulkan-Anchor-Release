@@ -40,6 +40,8 @@ import java.util.Arrays;
  * water (underwater.glsl, through the daylight slot it is lit by).</li>
  * <li>CAVE (2026-11-24): the light in caves and interiors, where little sky light reaches (LightingUniforms slot 83, palettelight.glsl
  * caveTint); the light sources' own glow near them keeps more of its colour.</li>
+ * <li>SOUL_LIGHT (2026-12-15): the light of soul fire, soul torches and lanterns near them (SoulLights, soul.glsl); an absolute colour,
+ * not a tint (its share of the block light takes it).</li>
  * </ul>
  * Colours are not performance settings: the presets leave them alone, and a picked colour costs nothing (uniforms only).
  */
@@ -80,7 +82,8 @@ public final class ShaderColours {
         PARTICLE_COMBAT("colour_particle_combat", 0xE7E7E7),
         //2026-11-24: caves' and interiors' light, where
         // little sky light reaches (palettelight.glsl caveTint); white, the default, leaves them as they are
-        CAVE("colour_cave", 0xFFFFFF);
+        CAVE("colour_cave", 0xFFFFFF),
+        SOUL_LIGHT("colour_soul_light", 0x5ED8EC);
 
         private final String key;
         private final int defaultRgb;
