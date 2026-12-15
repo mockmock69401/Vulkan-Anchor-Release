@@ -803,6 +803,11 @@ public final class VkPostProcess {
         PortalLights.write(this.copyUniforms, boxes, x, y, z, strength);
     }
 
+    /** 2026-12-15: before prepare(), the soul light sources around the camera and the soul light colour (SoulLights). */
+    public void prepareSouls(java.util.List<SoulLights.Source> sources, double x, double y, double z, int rgb, boolean on) {
+        SoulLights.write(this.copyUniforms, sources, x, y, z, rgb, on);
+    }
+
     /** 2026-11-13 (session 19): before prepare(), the End's galaxy and the Nether's heat haze (DimensionUniforms) for the composite. */
     public void prepareDimension(DimensionUniforms.Values dimension) {
         if (dimension.galaxy() > 0) {

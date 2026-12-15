@@ -247,6 +247,25 @@ layout(location = 83) uniform vec4 caveLight;
 //2026-12-13, EndBiomeTint: xyz the End biome's fog colour around the camera (display sRGB 0..1), w the share of such biomes around
 // it (0 among vanilla's End biomes and outside the End: the End sky as before; endsky.glsl endBiomeHue)
 layout(location = 88) uniform vec4 endBiomeParams;
+//2026-12-15, SoulLights: x..z the soul light colour (linear), w 1 when on; then up to sixteen soul light sources near the camera
+// (soul.glsl): xyz the source block's low corner relative to the camera, w its light level (0: no more)
+layout(location = 89) uniform vec4 soulColour;
+layout(location = 90) uniform vec4 soulSource0;
+layout(location = 91) uniform vec4 soulSource1;
+layout(location = 92) uniform vec4 soulSource2;
+layout(location = 93) uniform vec4 soulSource3;
+layout(location = 94) uniform vec4 soulSource4;
+layout(location = 95) uniform vec4 soulSource5;
+layout(location = 96) uniform vec4 soulSource6;
+layout(location = 97) uniform vec4 soulSource7;
+layout(location = 98) uniform vec4 soulSource8;
+layout(location = 99) uniform vec4 soulSource9;
+layout(location = 100) uniform vec4 soulSource10;
+layout(location = 101) uniform vec4 soulSource11;
+layout(location = 102) uniform vec4 soulSource12;
+layout(location = 103) uniform vec4 soulSource13;
+layout(location = 104) uniform vec4 soulSource14;
+layout(location = 105) uniform vec4 soulSource15;
 
 //Session 8 follow-up: a light source's glow in the colour of the light it casts (glowTint; the plain builds leave it)
 vec3 tintedGlow(vec3 glow) {
@@ -276,6 +295,7 @@ vec3 tintedGlow(vec3 glow) {
 #import <vulkanmod:visuals/post/skyevents.glsl>
 #import <vulkanmod:visuals/post/heat.glsl>
 #import <vulkanmod:visuals/post/portal.glsl>
+#import <vulkanmod:visuals/post/soul.glsl>
 #import <vulkanmod:visuals/post/portallook.glsl>
 #import <vulkanmod:visuals/post/palettelight.glsl>
 #import <vulkanmod:visuals/post/netherlook.glsl>
@@ -315,6 +335,20 @@ float portalShareAt(vec3 world, float block, out float strength, out float surfa
             best = s;
             strength = hi[i].w;
         }
+    }
+    return best;
+}
+
+//2026-12-15 (soul.glsl): the share of the block light here that is the nearest soul light sources' (the largest of them)
+float soulShareAt(vec3 world, float block) {
+    vec4 src[16] = vec4[16](soulSource0, soulSource1, soulSource2, soulSource3, soulSource4, soulSource5, soulSource6, soulSource7,
+            soulSource8, soulSource9, soulSource10, soulSource11, soulSource12, soulSource13, soulSource14, soulSource15);
+    float best = 0.0;
+    for (int i = 0; i < 16; i++) {
+        if (src[i].w < 0.5) {
+            break;
+        }
+        best = max(best, soulShare(world, block, src[i].xyz, src[i].w));
     }
     return best;
 }
@@ -1109,6 +1143,8 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
     vec4 portalFace = vec4(0.0);
     float portalLight = portalLo0.w > 0.5 && !fromLod ? portalShareAt(world, block, portalStrength, portalGlow, portalFace) : 0.0;
     bool portalOn = known && portalLight > 0.0;
+    //2026-12-15: the soul light's share here (soul.glsl), in the soul light colour
+    float soulLight = soulColour.w > 0.5 && soulSource0.w > 0.5 && !fromLod && known ? soulShareAt(world, block) : 0.0;
     //2026-11-16: the wetness where the rain falls on this ground (wetclimate.glsl: none in deserts, badlands and savannas, none where it
     // snows), so no ground there gets wet or dries after the rain
     float wetness = pbrParams.x > 0.0 && !fromLod ? pbrParams.x*wetClimateAt(world) : 0.0;
@@ -1190,6 +1226,10 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
                 blockT = max(blockT, heldLevelAt(lightFrac.xyz + world, dot(lightNormal, lightNormal) > 0.25 ? lightNormal : -world));
             }
         }
+        //2026-12-15: the soul light's share lifted toward a torch's level (soul.glsl), before the reach, as any block light
+        if (soulLight > 0.0) {
+            blockT = min(15.0, blockT + SOUL_LEVEL_LIFT*soulLight);
+        }
         //2026-11-24: the palette's light reach on every block light, the held light's too (palettelight.glsl; 1: vanilla's)
         blockT = lightReachLevel(blockT, caveLight.w);
         //Final fix R5: each lightmap colour is sampled once; equal levels reuse a sample (unknown light: one sample, nothing relit)
@@ -1257,6 +1297,10 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
         if (portalOn) {
             vec3 violet = vec3(PORTAL_R, PORTAL_G, PORTAL_B);
             warm = mix(warm, violet*(luminance(warm)/luminance(violet)), portalLight*min(portalStrength, 1.0));
+        }
+        //2026-12-15: near a soul light source its share of the block light takes the soul light colour (soul.glsl)
+        if (soulLight > 0.0) {
+            warm = mix(warm, soulColour.rgb*(luminance(warm)/max(luminance(soulColour.rgb), 1e-4)), soulLight);
         }
         if (known && blockLightColour.w > 0.0) {
             blockShare *= blockLightFactor((vec3(1.0) - share)*lightAll, (vec3(1.0) - share)*dark, blockOnly, lightmapLinear(15.0, 0.0), dark,

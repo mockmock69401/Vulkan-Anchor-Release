@@ -7,14 +7,14 @@
 // brighter right at the source and drops fast into the dark around it.
 //
 // CAVE (caveLight.rgb, the cave light colour's tint; 1, the default, changes nothing): where little sky light reaches (sky level under
-// CAVE_SKY) the light takes the tint, fully at sky level 0. The light sources' own core (block level from CAVE_CORE_FROM up) keeps
-// CAVE_CORE_KEEP of its colour.
+// CAVE_SKY) the light takes the tint, fully at sky level 0. The light sources' own light (block level from CAVE_CORE_FROM up) keeps
+// up to CAVE_CORE_KEEP of its colour, the more the nearer the source. 2026-12-15: from level 3 and 0.9, was 12 and 0.6, which left a torch's light the cave's green two blocks from it.
 
 const float LIGHT_REACH_CORE = 0.9;
 const float LIGHT_REACH_CORE_FROM = 11.0;
 const float CAVE_SKY = 9.0;
-const float CAVE_CORE_FROM = 12.0;
-const float CAVE_CORE_KEEP = 0.6;
+const float CAVE_CORE_FROM = 3.0;
+const float CAVE_CORE_KEEP = 0.9;
 
 //Block light level after the palette's reach
 float lightReachLevel(float level, float reach) {
