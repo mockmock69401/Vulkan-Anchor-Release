@@ -50,6 +50,27 @@ public abstract class GuiRenderer {
         guiGraphics.fillGradient(x0, y0, x1, y1, color1, color2);
     }
 
+    /**
+     * 2026-12-15: a box from left to right in a gradient (left's colour at x0, right's at x1), its corners rounded by radius, no edge.
+     * Drawn a column a pixel wide each (the palette selector's backdrop: about 150 columns).
+     */
+    public static void roundedGradientH(int x0, int y0, int x1, int y1, int radius, int left, int right) {
+        int w = x1 - x0;
+        if (w <= 0 || y1 <= y0) return;
+        for (int x = x0; x < x1; x++) {
+            int c = net.vulkanmod.config.gui.util.VTheme.mix(left, right, (x - x0 + 0.5f) / w);
+            int inset = cornerInset(Math.min(x - x0, x1 - 1 - x), radius);
+            if (y0 + inset < y1 - inset) fill(x, y0 + inset, x + 1, y1 - inset, c);
+        }
+    }
+
+    /** The rows a column dx pixels from a rounded box's side leaves out at its top and bottom (0 past the corner). */
+    public static int cornerInset(int dx, int radius) {
+        if (dx >= radius) return 0;
+        double d = radius - dx - 0.5;
+        return (int) Math.round(radius - Math.sqrt(Math.max(0, (double) radius * radius - d * d)));
+    }
+
     public static void renderBoxBorder(int x0, int y0, int width, int height, int borderWidth, int color) {
         renderBorder(x0, y0, x0 + width, y0 + height, borderWidth, color);
     }

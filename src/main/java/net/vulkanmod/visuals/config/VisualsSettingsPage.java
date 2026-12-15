@@ -422,6 +422,10 @@ public final class VisualsSettingsPage {
                     () -> VisualsOptionLayout.get(config(), item));
         };
         o.setTooltip(Component.translatable(KEY_PREFIX + item.key() + ".tooltip"));
+        //2026-12-15: the colour palette's selector in each palette's own gradient (VTheme.PALETTE_BACKDROPS)
+        if (item.key().equals(VisualsOptionLayout.COLOUR_PRESET) && o instanceof CyclingOption<?> cycling) {
+            cycling.setBackdrop(i -> net.vulkanmod.config.gui.util.VTheme.PALETTE_BACKDROPS[Math.max(0, Math.min(i, net.vulkanmod.config.gui.util.VTheme.PALETTE_BACKDROPS.length - 1))]);
+        }
         PerformanceImpact impact = switch (item.impact()) {
             case NONE -> null;
             case LOW -> PerformanceImpact.LOW;

@@ -360,4 +360,21 @@ class UnderwaterTest {
         assertEquals(96f, UnderwaterFog.end(96, true, false), 0f);
         assertEquals(96f, UnderwaterFog.end(96, false, true), 0f);
     }
+
+    /**
+     * 2026-12-15 (under water a block's whole cell drew as if out of the water): the water's faces around a block it does not fill stand
+     * in the depth in front of what lies past them; the open water's view is judged and fogged by the depth before the translucent
+     * terrain (the farther of the two), the sky where that holds nothing.
+     */
+    @Test
+    void pastTheWatersFacesAroundABlockTheViewStaysInTheWater() {
+        String c = COMP.replace(String.valueOf((char) 13), "");
+        int view = c.indexOf("vec3 underwaterView(ivec2 p, ivec2 size, vec3 dir, float dist, bool sky, vec3 shown) {");
+        int open = c.indexOf("            sky = d0 == FAR;\n            dist = sky ? UNDERWATER_LONGEST : max(dist, length(viewPosition(invVanillaProj, pixelUvGl(p, size), d0)));", view);
+        int judged = c.indexOf("        through = underwaterThroughSurface(surfaceUp, t, dir.y, dist, sky);", view);
+        int fogged = c.indexOf("return underwaterMedium(shown, sky ? UNDERWATER_LONGEST : dist,", view);
+        assertTrue(view > 0 && open > view && judged > open && fogged > judged, "the depth before the translucent terrain, then judged, then fogged");
+        assertTrue(c.lastIndexOf("if (!sky && mod(underwaterLight.w, 2.0) > 0.5) {", open) > view, "only with the copy this frame");
+    }
+
 }

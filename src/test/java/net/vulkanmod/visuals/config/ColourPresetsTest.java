@@ -38,11 +38,13 @@ class ColourPresetsTest {
                 assertTrue(look[i] >= item.min() && look[i] <= item.max(), level + " " + item.key());
             }
         }
-        //Default's look is the config's defaults (a fresh config is the Default palette)
+        //The fields' own values are the Lighthouse palette (DEFAULT); since 2026-12-15 the defaults (a first start, Reset) are Ethereal's
         for (String key : ColourPresets.LOOK_KEYS) {
-            assertEquals(VisualsOptionLayout.defaultValue(VisualsOptionLayout.item(key)), ColourPresets.look(key, ColourPresets.DEFAULT), key);
+            assertEquals(ColourPresets.look(key, ColourPresets.DEFAULT), VisualsOptionLayout.get(new VisualsConfig(), VisualsOptionLayout.item(key)), key);
+            assertEquals(ColourPresets.look(key, ColourPresets.ANIME), VisualsOptionLayout.defaultValue(VisualsOptionLayout.item(key)), key);
         }
         assertEquals(ColourPresets.DEFAULT, ColourPresets.detect(new VisualsConfig()));
+        assertEquals(ColourPresets.ANIME, ColourPresets.detect(VisualsConfig.defaults()));
         assertTrue(ColourPresets.look("saturation", ColourPresets.ANIME) > ColourPresets.look("saturation", ColourPresets.DEFAULT));
         assertTrue(ColourPresets.look("fog_strength", ColourPresets.HORROR) > ColourPresets.look("fog_strength", ColourPresets.DEFAULT));
         assertTrue(ColourPresets.look("saturation", ColourPresets.HORROR) < ColourPresets.look("saturation", ColourPresets.DEFAULT));

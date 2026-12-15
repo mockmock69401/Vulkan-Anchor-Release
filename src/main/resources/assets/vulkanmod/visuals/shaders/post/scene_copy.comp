@@ -668,6 +668,14 @@ vec3 underwaterView(ivec2 p, ivec2 size, vec3 dir, float dist, bool sky, vec3 sh
             through = underwaterThroughSurface(surfaceUp, t, dir.y, dist0, sky0, true);
         }
     } else {
+        //2026-12-15: water draws its faces around a block it does not fill (a barrier, glass), and those faces stand in
+        // the depth in front of what lies past them in the water. What the view meets past them is judged, and fogged, by the depth
+        // before the translucent terrain (as vanilla fogs each fragment by its own distance); the water's own surface keeps its sky
+        if (!sky && mod(underwaterLight.w, 2.0) > 0.5) {
+            float d0 = texelFetch(beforeTranslucent, p, 0).r;
+            sky = d0 == FAR;
+            dist = sky ? UNDERWATER_LONGEST : max(dist, length(viewPosition(invVanillaProj, pixelUvGl(p, size), d0)));
+        }
         through = underwaterThroughSurface(surfaceUp, t, dir.y, dist, sky);
     }
     if (!through) {
