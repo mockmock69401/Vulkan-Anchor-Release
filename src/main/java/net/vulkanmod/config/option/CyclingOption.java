@@ -39,6 +39,19 @@ public class CyclingOption<E> extends Option<E> {
         return this.index;
     }
 
+    /** 2026-12-15: a backdrop per choice (its index to {left, right} ARGB, the widget's gradient behind the value), or none. */
+    private java.util.function.IntFunction<int[]> backdrop;
+
+    public CyclingOption<E> setBackdrop(java.util.function.IntFunction<int[]> backdrop) {
+        this.backdrop = backdrop;
+        return this;
+    }
+
+    /** The backdrop of the shown choice, or null. */
+    public int[] backdrop() {
+        return this.backdrop == null || this.index < 0 ? null : this.backdrop.apply(this.index);
+    }
+
     public void setValues(E[] values) {
         this.values = values;
     }

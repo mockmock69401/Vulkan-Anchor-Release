@@ -55,6 +55,21 @@ public final class VTheme {
 
     /** The tooltip popover. */
     public static final int POPOVER = 0xF5302F2C;
+    /**
+     * 2026-12-15: the colour palette selector's backdrop, left to right, per palette in ColourPresets'
+     * order (Lighthouse: the sea at night to the lamp's amber; Ethereal: indigo to orchid; Insomnia: a sickly green-black to dried
+     * blood; Custom: grey). FG on every point of them is at least 5.8:1 (WCAG AA 4.5), PaletteBackdropTest. No edge, corners rounded
+     * by RADIUS_SM: the one rounded control.
+     */
+    public static final int[][] PALETTE_BACKDROPS = {
+            {0xFF16324E, 0xFF7A4F22},
+            {0xFF2B2F86, 0xFF8E3C80},
+            {0xFF0E1C18, 0xFF4C171B},
+            {0xFF2C2B28, 0xFF46443F}};
+    /** A small corner radius (GUI pixels): the palette selector's backdrop. */
+    public static final int RADIUS_SM = 3;
+    /** The inactive marks (a choice's other places) on a palette backdrop: FG at this opacity (at least 3:1 on it). */
+    public static final float BACKDROP_MARK_ALPHA = 0.62f;
 
     //---- space (GUI pixels) ----
     public static final int XS = 2, SM = 4, MD = 6, LG = 8, XL = 12;

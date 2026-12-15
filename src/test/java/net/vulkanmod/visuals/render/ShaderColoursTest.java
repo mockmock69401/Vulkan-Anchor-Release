@@ -1,6 +1,7 @@
 package net.vulkanmod.visuals.render;
 
 import net.vulkanmod.visuals.config.PostOn;
+import net.vulkanmod.visuals.config.ColourPresets;
 import net.vulkanmod.visuals.config.VisualsConfig;
 import net.vulkanmod.visuals.config.VisualsOptionLayout;
 import net.vulkanmod.visuals.config.VisualsPresets;
@@ -244,7 +245,8 @@ class ShaderColoursTest {
                     keys.add(item.key());
                     Colour c = Colour.byKey(item.key());
                     assertNotNull(c, item.key());
-                    assertEquals(c.defaultRgb(), VisualsOptionLayout.defaultValue(item));
+                    //2026-12-15: the reset gives the Ethereal palette's colour (the defaults' palette)
+                    assertEquals(ColourPresets.value(c, ColourPresets.ANIME), VisualsOptionLayout.defaultValue(item));
                     VisualsConfig cfg = PostOn.defaults();
                     VisualsOptionLayout.set(cfg, item, 0x123456);
                     assertEquals(0x123456, cfg.colour(c));
