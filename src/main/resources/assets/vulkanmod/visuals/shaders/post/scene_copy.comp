@@ -131,7 +131,7 @@ layout(location = 21) uniform vec4 lightMode;
 //Clean LightingUniforms: rgb ColourMath.sunLight, w the light-colour strength; rgb ColourMath.SKY_SHADE, w the sun's weight (day x sky exposure)
 layout(location = 22) uniform vec4 lightSun;
 layout(location = 23) uniform vec4 lightShade;
-//Clean HeldLightSystem.writeCopy: xyz the held grid's corner minus the light volume's camera block, w 1 when on
+//Clean HeldLightSystem.writeCopy: xyz the held grid's corner minus the light volume's camera block, w 1 when on (2: a soul light)
 layout(location = 24) uniform vec4 heldOrigin;
 layout(location = 25) uniform vec4 atmosphereFog;
 layout(location = 26) uniform vec4 vanillaSky;
@@ -1231,7 +1231,12 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
             }
             //B16: the held light, where the light volume is known
             if (heldOrigin.w > 0.5 && lightCamera.w > 0.5 && !fromLod) {
-                blockT = max(blockT, heldLevelAt(lightFrac.xyz + world, dot(lightNormal, lightNormal) > 0.25 ? lightNormal : -world));
+                float heldLevel = heldLevelAt(lightFrac.xyz + world, dot(lightNormal, lightNormal) > 0.25 ? lightNormal : -world);
+                blockT = max(blockT, heldLevel);
+                //2026-12-16: a held soul light (w 2) lights in the soul light colour, as a placed one (soul.glsl)
+                if (heldOrigin.w > 1.5 && soulColour.w > 0.5) {
+                    soulLight = max(soulLight, soulHeldShare(heldLevel, block));
+                }
             }
         }
         //2026-12-15: the soul light's share lifted toward a torch's level (soul.glsl), before the reach, as any block light

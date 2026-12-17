@@ -29,3 +29,12 @@ float soulShare(vec3 pos, float block, vec3 lo, float level) {
     }
     return clamp((expected + SOUL_SHARE_SPAN - block)/SOUL_SHARE_SPAN, 0.0, 1.0)*clamp(expected/SOUL_EDGE, 0.0, 1.0);
 }
+
+//2026-12-16: the share (0..1) of the block light at level block (vanilla's, before
+// the held light) that is a held soul light's, whose level here is held; as a soul source's, with the held level as its expected level
+float soulHeldShare(float held, float block) {
+    if (!(held > 0.0)) {
+        return 0.0;
+    }
+    return clamp((held + SOUL_SHARE_SPAN - block)/SOUL_SHARE_SPAN, 0.0, 1.0)*clamp(held/SOUL_EDGE, 0.0, 1.0);
+}
