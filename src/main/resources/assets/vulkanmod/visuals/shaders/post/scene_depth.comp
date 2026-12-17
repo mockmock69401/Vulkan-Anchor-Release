@@ -1,0 +1,58 @@
+#version 450
+//2026-12-16: the depth the post passes read as the main depth (VkDepthCapture.sceneDepth). A
+// mod's overlay drawn over the world after the translucent terrain (Reacharound's placement preview, a see-through box of debug quads
+// that writes the depth) stood in the main depth in front of what it covers: the lighting pass no longer took the water under it for
+// water, and the composite lit, fogged and relit the box's faces as a surface of their own. Here such a pixel reads the depth right
+// after the translucent terrain, so it is composited as what lies behind it, the overlay's colour over it. An overlay is what was drawn
+// after the translucent terrain (in front of that depth), within OVERLAY_REACH of the camera (clouds are farther), and wrote no terrain
+// light (the terrain, entities and particles do), over a surface that did. SceneDepthMath mirrors it.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0, r32f) uniform writeonly restrict image2D depthOut;
+layout(binding = 1) uniform sampler2D mainDepth;
+layout(binding = 2) uniform sampler2D afterTranslucent;
+layout(binding = 3, r32ui) uniform readonly restrict uimage2D terrainLight;
+
+layout(location = 0) uniform mat4 invVanillaProj;
+
+#import <vulkanmod:visuals/util/depthutils.glsl>
+
+//The farthest an overlay is from the camera (blocks): a placement preview or a highlight lies within reach
+const float OVERLAY_REACH = 16.0;
+//lightvolume.glsl's terrain light: no terrain drawn, its depth's steps and largest step, the slack of the same surface
+const uint TERRAIN_LIGHT_NONE = 4294967295u;
+const float TERRAIN_LIGHT_DEPTH_STEPS = 1048576.0;
+const uint TERRAIN_LIGHT_DEPTH_MAX = 1048575u;
+const uint TERRAIN_LIGHT_DEPTH_SLACK = 1u;
+
+//Whether the terrain light's fragment here (v) is the surface at depth
+bool terrainLightIs(uint v, float depth) {
+    if (v == TERRAIN_LIGHT_NONE) {
+        return false;
+    }
+    uint d = min(uint(clamp(depth, 0.0, 1.0)*TERRAIN_LIGHT_DEPTH_STEPS), TERRAIN_LIGHT_DEPTH_MAX);
+    uint stored = v >> 12;
+    return max(d, stored) - min(d, stored) <= TERRAIN_LIGHT_DEPTH_SLACK;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(depthOut);
+    if (any(greaterThanEqual(p, size))) {
+        return;
+    }
+    float front = texelFetch(mainDepth, p, 0).r;
+    float after = texelFetch(afterTranslucent, p, 0).r;
+    float depth = front;
+    if (front < after && after != FAR) {
+        uint v = imageLoad(terrainLight, p).r;
+        if (!terrainLightIs(v, front) && terrainLightIs(v, after)) {
+            vec2 uvGl = vec2((float(p.x) + 0.5)/float(size.x), 1.0 - (float(p.y) + 0.5)/float(size.y));
+            vec4 view = invVanillaProj*vec4(SCREEN2NDC(vec3(uvGl, front)), 1.0);
+            if (length(view.xyz/view.w) <= OVERLAY_REACH) {
+                depth = after;
+            }
+        }
+    }
+    imageStore(depthOut, p, vec4(depth));
+}

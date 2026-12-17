@@ -1,11 +1,13 @@
 package net.vulkanmod.visuals.render;
 
 import net.vulkanmod.visuals.vk.DeferredFree;
+import net.vulkanmod.visuals.vk.LooseUniformWriter;
 import net.vulkanmod.visuals.vk.VkBindings;
 import net.vulkanmod.visuals.vk.VkComputeProgram;
 import net.vulkanmod.visuals.vk.VkFrames;
 import net.vulkanmod.visuals.vk.VkImage2D;
 import net.vulkanmod.visuals.vk.VkSamplers;
+import org.joml.Matrix4fc;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
 import static org.lwjgl.vulkan.VK10.*;
@@ -18,13 +20,16 @@ import static org.lwjgl.vulkan.VK10.*;
  * main colour too (colour_capture.comp, captureColour), which the composite compares with the final colour to find what was
  * drawn over the translucent terrain afterwards (rain and snow particles) and leave it unreflected. 2026-12-04: TERRAIN, the main depth
  * right after the opaque terrain (before the entities), while the Anime Nether's lava look runs: its shore (netherlook.glsl) reads it so
- * that a mob or a particle over the lava is never taken for a bank.
+ * that a mob or a particle over the lava is never taken for a bank. 2026-12-16: the scene depth (scene_depth.comp, sceneDepth), the main
+ * depth the post passes read, which looks through a mod's overlay drawn over the world after the translucent terrain.
  */
 public final class VkDepthCapture {
     static final int FORMAT = VK_FORMAT_R32_SFLOAT;
     static final int COLOUR_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
     public static final int BEFORE = 0, AFTER = 1, TERRAIN = 2;
     private static final int DST = 0, SRC = 1;
+    /** scene_depth.comp's bindings and its uniform. */
+    static final int SCENE_MAIN = 1, SCENE_AFTER = 2, SCENE_TERRAIN_LIGHT = 3, SCENE_INV_PROJ = 0;
 
     /** The frame each copy was taken in. */
     static final class Serials {
@@ -50,29 +55,38 @@ public final class VkDepthCapture {
     private final DeferredFree deferred;
     private final VkComputeProgram program;
     private final VkComputeProgram colourProgram;
+    private final VkComputeProgram sceneProgram;
+    private final LooseUniformWriter sceneUniforms;
     private final long nearest;
     private final Serials serials = new Serials();
-    private VkImage2D before, after, terrain, colourAfter;
+    private VkImage2D before, after, terrain, colourAfter, scene;
     private long colourSerial = Long.MIN_VALUE;
     private int width, height;
 
     public VkDepthCapture(DeferredFree deferred) {
         this.deferred = deferred;
-        VkComputeProgram program = null, colourProgram = null;
+        VkComputeProgram program = null, colourProgram = null, sceneProgram = null;
+        LooseUniformWriter sceneUniforms;
         long nearest = 0;
         try {
             program = VkComputeProgram.of("postDepthCapture");
             if (program.meta().pushSize() != 0) throw new IllegalStateException("postDepthCapture: expected no loose uniforms");
             colourProgram = VkComputeProgram.of("postColourCapture");
+            sceneProgram = VkComputeProgram.of("postSceneDepth");
+            sceneUniforms = new LooseUniformWriter(sceneProgram.meta());
+            if (sceneUniforms.inUniformBuffer()) throw new IllegalStateException("postSceneDepth: expected its uniform in push constants");
             nearest = VkSamplers.nearestClamp();
         } catch (RuntimeException | LinkageError e) {
             if (program != null) program.free();
             if (colourProgram != null) colourProgram.free();
+            if (sceneProgram != null) sceneProgram.free();
             if (nearest != 0) VkSamplers.free(nearest);
             throw e;
         }
         this.program = program;
         this.colourProgram = colourProgram;
+        this.sceneProgram = sceneProgram;
+        this.sceneUniforms = sceneUniforms;
         this.nearest = nearest;
     }
 
@@ -80,37 +94,42 @@ public final class VkDepthCapture {
     public void ensureSize(int width, int height) {
         if (this.before != null && this.width == width && this.height == height) return;
         if (this.before != null) {
-            VkImage2D oldBefore = this.before, oldAfter = this.after, oldTerrain = this.terrain, oldColour = this.colourAfter;
+            VkImage2D oldBefore = this.before, oldAfter = this.after, oldTerrain = this.terrain, oldColour = this.colourAfter, oldScene = this.scene;
             this.deferred.retire(() -> {
                 oldBefore.free();
                 oldAfter.free();
                 oldTerrain.free();
                 oldColour.free();
+                oldScene.free();
             }, VkFrames.serial());
             this.before = null;
             this.after = null;
             this.terrain = null;
             this.colourAfter = null;
+            this.scene = null;
         }
         this.colourSerial = Long.MIN_VALUE;
         this.serials.clear();
         int usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         VkImage2D before = VkImage2D.create(FORMAT, width, height, 1, usage);
-        VkImage2D after = null, terrain = null, colour;
+        VkImage2D after = null, terrain = null, colour = null, scene;
         try {
             after = VkImage2D.create(FORMAT, width, height, 1, usage);
             terrain = VkImage2D.create(FORMAT, width, height, 1, usage);
             colour = VkImage2D.create(COLOUR_FORMAT, width, height, 1, usage);
+            scene = VkImage2D.create(FORMAT, width, height, 1, usage);
         } catch (RuntimeException e) {
             before.free();
             if (after != null) after.free();
             if (terrain != null) terrain.free();
+            if (colour != null) colour.free();
             throw e;
         }
         this.before = before;
         this.after = after;
         this.terrain = terrain;
         this.colourAfter = colour;
+        this.scene = scene;
         this.width = width;
         this.height = height;
     }
@@ -144,6 +163,24 @@ public final class VkDepthCapture {
         this.colourSerial = VkFrames.serial();
     }
 
+    /**
+     * 2026-12-16: with both copies taken this frame, outside a render pass, the main depth and the terrain light (terrainLightView, in
+     * the general layout) readable by compute: the scene depth (scene_depth.comp), the main depth except where a mod's overlay drawn
+     * after the translucent terrain covers terrain, which reads the depth after the translucent terrain. Its view, readable by the
+     * post passes.
+     */
+    public long sceneDepth(VkCommandBuffer cmd, long mainDepthView, long terrainLightView, Matrix4fc invVanillaProj) {
+        this.scene.transitionFromUndefined(cmd, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_ACCESS_SHADER_WRITE_BIT);
+        this.sceneUniforms.putMat4(SCENE_INV_PROJ, invVanillaProj);
+        this.sceneProgram.dispatchWithPush(cmd, new VkBindings().storageImage(DST, this.scene.view()).sampledView(SCENE_MAIN, mainDepthView, this.nearest)
+                        .sampledView(SCENE_AFTER, this.after.sampledView(), this.nearest).storageImage(SCENE_TERRAIN_LIGHT, terrainLightView),
+                this.sceneUniforms.buffer(), (this.width + 7) / 8, (this.height + 7) / 8, 1);
+        this.scene.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        return this.scene.sampledView();
+    }
+
     /** The colour copy's view when it was taken in this frame at this size, else 0. */
     public long colourAfter(long serial, int width, int height) {
         return this.colourAfter != null && this.width == width && this.height == height && this.colourSerial == serial ? this.colourAfter.sampledView() : 0;
@@ -171,22 +208,26 @@ public final class VkDepthCapture {
         this.after.tick();
         this.terrain.tick();
         this.colourAfter.tick();
+        this.scene.tick();
     }
 
     /** Only once no submitted frame can still use it. */
     public void free() {
         this.program.free();
         this.colourProgram.free();
+        this.sceneProgram.free();
         VkSamplers.free(this.nearest);
         if (this.before != null) {
             this.before.free();
             this.after.free();
             this.terrain.free();
             this.colourAfter.free();
+            this.scene.free();
         }
         this.before = null;
         this.after = null;
         this.terrain = null;
         this.colourAfter = null;
+        this.scene = null;
     }
 }
