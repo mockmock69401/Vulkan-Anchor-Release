@@ -6,7 +6,7 @@ A Vulkan renderer for **NeoForge 1.21.1 modpacks**: an unofficial, modified buil
 [VulkanMod Reforged](https://github.com/TrulyRin/VulkanMod-Reforged), itself a fork of
 [VulkanMod](https://github.com/xCollateral/VulkanMod). It runs large OpenGL-era modpacks on Vulkan and adds built-in
 shaders, Distant Horizons support and frame generation. This branch is the 1.21.1 port; the Forge 1.20.1 build
-(including Conquest the Kingdom's Throne) is on the `main` branch.
+(including Conquest the Kingdom's Throne) is on the `main` branch and the Fabric 1.20.1 build on the `fabric` branch.
 
 It is experimental: compatibility and feature parity are incomplete.
 
@@ -22,18 +22,19 @@ It is experimental: compatibility and feature parity are incomplete.
 - **Built-in shaders**, no shader pack needed: sun shadows, water reflections, realistic and anime clouds, sky, stars
   and auroras, rain, snow and sandstorms, bloom, fog and anti-aliasing (SMAA, TAA). They were written for this build
   and contain no shader-pack code.
-- **Presets**: performance presets (Potato to Ultra) and colour palettes (Default, Realistic, Cinematic, Anime,
-  Horror), on the "Shaders" pages of the video settings.
+- **Presets**: performance presets (Potato to Ultra) and Colour Themes (Lighthouse, Ethereal and Insomnia), in the
+  shader settings window opened from the Graphics page of the video settings.
 - **LabPBR resource packs**: terrain lit with the pack's materials, switchable in the settings.
 - **Distant Horizons**: LODs drawn by the Vulkan renderer, lit and shadowed by the shaders.
-- **Frame generation**: AMD FSR 3.1 or a built-in Optical Flow generator.
+- **AMD FSR 3.1**: upscaling (Native AA, Quality, Balanced and Performance) and frame generation. Frame generation
+  can also use a built-in Optical Flow generator.
 
 ## Requirements
 
 - Minecraft 1.21.1 with NeoForge 21.1 (tested with 21.1.228 to 21.1.259)
 - Java 21
 - A GPU and driver with Vulkan 1.2
-- For FSR 3.1 frame generation: Windows x64 and a GPU with Vulkan 1.3
+- For FSR 3.1 upscaling and frame generation: Windows x64 and a GPU with Vulkan 1.3
 - Optional: Distant Horizons 3.3.1 or newer (3.3.0 runs, but its LODs are not drawn). With Lost Cities installed,
   Distant Horizons generates through the server, more slowly but without holes in the LODs.
 
@@ -72,7 +73,7 @@ The jar is written to `build/libs/VulkanAnchor_1.21.1-<version>.jar`. The build 
 
 ## Known limitations
 
-- FSR 3.1 frame generation runs on Windows only.
+- FSR 3.1 upscaling and frame generation run on Windows only.
 - With frame generation, fast-moving mobs and particles can look doubled.
 - Some mods' own OpenGL shaders still fail to convert (for example shaders that read texture buffers); their effects
   fall back to a plain shader instead of crashing.
