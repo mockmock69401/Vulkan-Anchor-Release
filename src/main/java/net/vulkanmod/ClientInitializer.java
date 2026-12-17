@@ -52,6 +52,9 @@ public final class ClientInitializer {
 
 	private static void onInitializeClient(FMLClientSetupEvent event) {
 		LOGGER.info("== VulkanMod ==");
+		//2026-12-17: Xaero's zoomed-out tiles saved before they were drawn by older builds, removed once before any world loads
+		net.vulkanmod.compat.XaeroBranchCacheReset.runOnce(net.minecraftforge.fml.loading.FMLPaths.GAMEDIR.get(), net.minecraftforge.fml.loading.FMLPaths.CONFIGDIR.get(),
+				net.vulkanmod.compat.CompatDetector.isModLoaded("xaeroworldmap"));
 		VisualsConfig.load();
 		VisualsSettingsPage.register();
 		VisualsPilot.install();
