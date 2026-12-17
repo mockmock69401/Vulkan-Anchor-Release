@@ -26,6 +26,12 @@ public final class SoulMath {
         return clamp((expected + SOUL_SHARE_SPAN - block) / SOUL_SHARE_SPAN) * clamp(expected / SOUL_EDGE);
     }
 
+    /** soul.glsl soulHeldShare. */
+    public static float soulHeldShare(float held, float block) {
+        if (!(held > 0)) return 0;
+        return clamp((held + SOUL_SHARE_SPAN - block) / SOUL_SHARE_SPAN) * clamp(held / SOUL_EDGE);
+    }
+
     private static float clamp(float v) {
         return Math.max(0, Math.min(1, v));
     }

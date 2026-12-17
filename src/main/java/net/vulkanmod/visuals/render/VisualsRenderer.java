@@ -1155,10 +1155,14 @@ public final class VisualsRenderer {
                 //P7e-1 3.2: a copy not valid this frame is replaced by the main depth, which the lighting pass then does not read
                 long before = copies ? this.depthCapture.image(VkDepthCapture.BEFORE).sampledView() : mainDepth;
                 long after = copies ? this.depthCapture.image(VkDepthCapture.AFTER).sampledView() : mainDepth;
-                //Review focus 5: the lighting always binds valid images; without a cascade or LODs the main depth stands in (not read)
-                VkPostProcess.Depths depths = PostInputs.depths(mainDepth, lod, lighting.on(), before, after, shadow.near() ? near : null,
-                        shadow.far() ? far : null, shadow.close() ? close : null);
                 if (terrainFilled) this.terrainLight.toCompute(cmd);
+                //2026-12-16: the post passes read
+                // the scene depth, which looks through a mod's overlay drawn over the terrain after the translucent terrain
+                long sceneDepth = copies && terrainFilled
+                        ? this.depthCapture.sceneDepth(cmd, mainDepth, this.terrainLight.view(), lighting.invVanillaProjection()) : mainDepth;
+                //Review focus 5: the lighting always binds valid images; without a cascade or LODs the main depth stands in (not read)
+                VkPostProcess.Depths depths = PostInputs.depths(sceneDepth, lod, lighting.on(), before, after, shadow.near() ? near : null,
+                        shadow.far() ? far : null, shadow.close() ? close : null);
                 //2026-10-29: the colour right after the translucent terrain (0: none this frame; the composite then compares with itself)
                 long colourAfter = this.depthCapture != null ? this.depthCapture.colourAfter(serial, main.width(), main.height()) : 0;
                 this.post.colourAfterTranslucent(colourAfter);

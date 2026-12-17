@@ -157,7 +157,7 @@ class HorrorPaletteTest {
         assertEquals(1, core(15, 1), 1e-9);
         assertTrue(COPY.contains("#import <vulkanmod:visuals/post/palettelight.glsl>"));
         assertTrue(COPY.contains("layout(location = 83) uniform vec4 caveLight;"));
-        int held = COPY.indexOf("blockT = max(blockT, heldLevelAt(");
+        int held = COPY.indexOf("blockT = max(blockT, heldLevel);");
         int remap = COPY.indexOf("blockT = lightReachLevel(blockT, caveLight.w);");
         assertTrue(held > 0 && remap > held, "after the held light");
         assertTrue(COPY.contains("vec3 blockShare = (vec3(1.0) - share)*be*lightReachCore(blockT, caveLight.w);"));

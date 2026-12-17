@@ -23,7 +23,7 @@ import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
  * the eye's exact position and the held level at COPY_HELD_EYE (2026-10-31: the light follows the eye between spreads).
  */
 public final class HeldLightSystem {
-    /** scene_copy.comp: the grid's corner minus the light volume's camera block, 1 when on. */
+    /** scene_copy.comp: the grid's corner minus the light volume's camera block, 1 when on (2: the held light is soul fire's). */
     public static final int COPY_HELD = 24;
     /** scene_copy.comp: the eye's exact position minus the light volume's camera block, and the held level (0 when off). */
     public static final int COPY_HELD_EYE = 34;
@@ -32,19 +32,24 @@ public final class HeldLightSystem {
     private final VkGpuBuffer buffer = VkGpuBuffer.device(HeldLight.BYTES, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     private int x, y, z, level;
     private long spreadTick = Long.MIN_VALUE;
-    private boolean on;
+    private boolean on, soul;
 
     /** Before the frame's upload commit. enabled: the setting and the per-pixel light. */
     public void update(VkUploadStream upload, boolean enabled) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         ClientLevel level = mc.level;
-        int held = enabled && player != null && level != null ? HeldLight.held(emission(player.getMainHandItem()), emission(player.getOffhandItem())) : 0;
+        int main = enabled && player != null && level != null ? emission(player.getMainHandItem()) : 0;
+        int off = enabled && player != null && level != null ? emission(player.getOffhandItem()) : 0;
+        int held = HeldLight.held(main, off);
         if (held <= 0) {
             this.on = false;
             this.level = 0;
+            this.soul = false;
             return;
         }
+        //2026-12-16: a held soul light lights in the soul light colour
+        this.soul = soul(main >= off ? player.getMainHandItem() : player.getOffhandItem());
         BlockPos eye = BlockPos.containing(player.getEyePosition());
         long tick = level.getGameTime();
         boolean moved = !this.on || eye.getX() != this.x || eye.getY() != this.y || eye.getZ() != this.z || held != this.level;
@@ -76,6 +81,12 @@ public final class HeldLightSystem {
         return 0;
     }
 
+    /** Whether an item's light is soul fire's: a block item whose block is a soul light source (SoulLights.isSource). */
+    static boolean soul(ItemStack stack) {
+        return stack != null && !stack.isEmpty() && stack.getItem() instanceof BlockItem block
+                && SoulLights.isSource(block.getBlock().defaultBlockState());
+    }
+
     /** The grid's corner relative to the light volume's camera block (cameraBlock), and whether it is on; the eye and the level. */
     public void writeCopy(LooseUniformWriter w, float[] cameraBlock) {
         Minecraft mc = Minecraft.getInstance();
@@ -90,7 +101,7 @@ public final class HeldLightSystem {
                 (float) (eye.z - cameraBlock[2]), this.level);
         //2026-10-30 (audit): in double, so the corner stays exact far from the origin (an int past 2^24 is not a float)
         w.putVec4(COPY_HELD, (float) (this.x - HeldLight.RADIUS - (double) cameraBlock[0]), (float) (this.y - HeldLight.RADIUS - (double) cameraBlock[1]),
-                (float) (this.z - HeldLight.RADIUS - (double) cameraBlock[2]), 1);
+                (float) (this.z - HeldLight.RADIUS - (double) cameraBlock[2]), this.soul ? 2 : 1);
     }
 
     public boolean on() {

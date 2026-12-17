@@ -26,6 +26,8 @@ final class VisualsPrograms {
         add(c, "postDepthCapture", defs(), c.compute("post/depth_capture.comp"));
         //2026-10-29: the main colour right after the translucent terrain (VkDepthCapture.captureColour)
         add(c, "postColourCapture", defs(), c.compute("post/colour_capture.comp"));
+        //2026-12-16: the scene depth the post passes read, through a mod's overlay over the terrain (VkDepthCapture.sceneDepth)
+        add(c, "postSceneDepth", defs("USE_ZERO_ONE_DEPTH", ""), c.compute("post/scene_depth.comp"));
         add(c, "postLighting", defs("USE_ZERO_ONE_DEPTH", ""), c.compute("post/lighting.comp"));
         add(c, "postLightingBlur", defs(), c.compute("post/lighting_blur.comp"));
         //W10: the ambient occlusion (VkAmbientOcclusion): view distances, horizon search, blur, all at half resolution

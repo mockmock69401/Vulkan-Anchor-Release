@@ -544,7 +544,8 @@ class SceneCompositeTest {
         }
         assertTrue(COMP.contains("const float HELD_FRONT_STEP = " + SceneCompositeMath.HELD_FRONT_STEP + ";"));
         assertTrue(COMP.contains("int layer = int(floor(g[axis] + (n[axis] >= 0.0 ? HELD_FRONT_STEP : -HELD_FRONT_STEP)));"));
-        assertTrue(COMP.contains("blockT = max(blockT, heldLevelAt(lightFrac.xyz + world, dot(lightNormal, lightNormal) > 0.25 ? lightNormal : -world));"));
+        assertTrue(COMP.contains("float heldLevel = heldLevelAt(lightFrac.xyz + world, dot(lightNormal, lightNormal) > 0.25 ? lightNormal : -world);"));
+        assertTrue(COMP.contains("blockT = max(blockT, heldLevel);"));
         assertEquals(HeldLight.MAX_GAIN, SceneCompositeMath.HELD_MAX_GAIN);
         assertTrue(COMP.contains("if (heldOrigin.w > 0.5 && lightCamera.w > 0.5 && !fromLod) {"));
 

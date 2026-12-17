@@ -92,6 +92,21 @@ class SoulLightTest {
     }
 
     @Test
+    void aHeldSoulLightLightsInTheSoulColour() {
+        assertTrue(SOUL.contains("return clamp((held + SOUL_SHARE_SPAN - block)/SOUL_SHARE_SPAN, 0.0, 1.0)*clamp(held/SOUL_EDGE, 0.0, 1.0);"));
+        //At night with no block light, a held soul torch's light is all its own; near a brighter placed torch, none of it
+        assertEquals(1f, SoulMath.soulHeldShare(8, 0), 1e-6f);
+        assertEquals(0f, SoulMath.soulHeldShare(8, 12), 1e-6f);
+        assertEquals(0f, SoulMath.soulHeldShare(0, 0), 1e-6f);
+        //Fades in at the light's edge
+        assertEquals(0.5f, SoulMath.soulHeldShare(1, 0), 1e-6f);
+        //The composite takes it where the held light's level is worked out (w 2: HeldLightSystem's soul flag), before the lift
+        int held = COPY.indexOf("soulLight = max(soulLight, soulHeldShare(heldLevel, block));");
+        assertTrue(held > COPY.indexOf("float heldLevel = heldLevelAt(") && held < COPY.indexOf("blockT = min(15.0, blockT + SOUL_LEVEL_LIFT*soulLight);"));
+        assertTrue(COPY.contains("if (heldOrigin.w > 1.5 && soulColour.w > 0.5) {"));
+    }
+
+    @Test
     void thePalettesSetTheSoulLight() {
         assertEquals(Colour.SOUL_LIGHT.defaultRgb(), ColourPresets.value(Colour.SOUL_LIGHT, ColourPresets.DEFAULT));
         //Horror: the pale teal of the reference's fluorescent tubes (hue about 186 degrees, a fifth saturation)
