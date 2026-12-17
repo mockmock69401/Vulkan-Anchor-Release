@@ -2,8 +2,10 @@ package dev.vulkanfix.compat;
 
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
 import java.io.InputStream;
@@ -49,9 +51,36 @@ class DeferredReadbackWiringTest {
     @Test
     void interceptsGetTexImageCancellably() throws Exception {
         AnnotationNode inject = onlyInject("GlTextureReadbackMixin").get(0);
-        assertEquals(List.of("getTexImage(IIIIJ)V"), value(inject, "method"));
+        assertEquals(List.of("getTexImage(IIIIJJI)V"), value(inject, "method"));
         assertEquals(Boolean.TRUE, value(inject, "cancellable"));
         assertHead(inject);
+    }
+
+    /**
+     * 2026-12-17: the hook named an overload GL11.glGetTexImage had stopped calling (since 2026-11-30), so it never ran and Xaero
+     * cached its zoomed-out tiles as they were before being drawn. Every glGetTexImage of GL11M reaches GlTexture through the
+     * overload the hook names.
+     */
+    @Test
+    void hooksTheOverloadEveryGlGetTexImageCalls() throws Exception {
+        String target = (String) ((List<?>) value(onlyInject("GlTextureReadbackMixin").get(0), "method")).get(0);
+        ClassNode gl11 = new ClassNode();
+        try (InputStream in = getClass().getClassLoader().getResourceAsStream("net/vulkanmod/mixin/compatibility/gl/GL11M.class")) {
+            assertNotNull(in, "GL11M not compiled");
+            new ClassReader(in).accept(gl11, 0);
+        }
+        int overloads = 0;
+        for (MethodNode m : gl11.methods) {
+            if (!m.name.equals("glGetTexImage")) continue;
+            overloads++;
+            List<String> calls = new ArrayList<>();
+            for (AbstractInsnNode insn : m.instructions) {
+                if (insn instanceof MethodInsnNode call && call.owner.equals("net/vulkanmod/gl/GlTexture") && call.name.equals("getTexImage"))
+                    calls.add(call.name + call.desc);
+            }
+            assertEquals(List.of(target), calls, "glGetTexImage" + m.desc);
+        }
+        assertTrue(overloads >= 3, "the long, ByteBuffer and IntBuffer overloads");
     }
 
     @Test

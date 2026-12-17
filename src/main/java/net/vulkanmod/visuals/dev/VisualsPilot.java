@@ -58,6 +58,7 @@ import java.util.List;
  *                      open screen (a mod's notice on joining)
  * screen CLASS         open a mod's screen by class name with its no-argument constructor (Essential's Wardrobe)
  * click X Y            click the open screen at GUI coordinates (X, Y), as the left mouse button
+ * scroll X Y DELTA     turn the mouse wheel over the open screen at GUI coordinates (X, Y), DELTA notches (negative: down)
  * leave                save and quit to the title screen, as the pause menu does (a later world line loads again)
  * size WIDTH HEIGHT    resize the game window (the swapchain and the main target follow on the next frames)
  * window fullscreen    switch between fullscreen and the window, as F11 does
@@ -483,6 +484,14 @@ public final class VisualsPilot {
                             VisualsLog.info(String.format("Visuals pilot: typed '%c' in %.1f ms", c, (System.nanoTime() - t0) / 1e6));
                         }
                     }
+                    return 1;
+                }
+                //2026-12-17: the mouse wheel over the open screen at GUI coordinates (Xaero's World Map zooms with it, its zoom keys unbound)
+                case "scroll" -> {
+                    String[] c = arg.split("\\s+");
+                    if (mc.screen != null)
+                        mc.screen.mouseScrolled(Double.parseDouble(c[0]), Double.parseDouble(c[1]), Double.parseDouble(c[2]));
+                    VisualsLog.info("Visuals pilot: scroll " + arg + " on " + (mc.screen == null ? "no screen" : mc.screen.getClass().getName()));
                     return 1;
                 }
                 case "screenkey" -> {
