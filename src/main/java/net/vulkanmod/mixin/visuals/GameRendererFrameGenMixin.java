@@ -37,4 +37,10 @@ public abstract class GameRendererFrameGenMixin {
         FsrUpscale.beforeHand();
         FsrCapture.beforeHand();
     }
+
+    /** The depth clear between the world and the GUI, reached without a world too (a screen that skips it, as Xaero's World Map). */
+    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;clear(IZ)V", ordinal = 0), require = 0)
+    private void visuals$beforeGui(CallbackInfo ci) {
+        FsrUpscale.beforeGui();
+    }
 }

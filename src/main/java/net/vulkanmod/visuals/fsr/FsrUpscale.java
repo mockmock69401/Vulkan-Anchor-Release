@@ -257,6 +257,17 @@ public final class FsrUpscale {
         }
     }
 
+    /**
+     * GameRenderer.render, right before the GUI: a frame that drew no world has nothing to upscale, so {@link #beforeHand} never ran and
+     * the frame is still in the render-size target; it moves to the swapchain here. 2026-12-19 (F2 with Xaero's World Map open failed):
+     * the map skips the world's render, so it was drawn at the render size and stretched up, and a screenshot read that float target.
+     */
+    public static void beforeGui() {
+        if (active() && VkContext.recordingFrame() && Renderer.getInstance().getMainPass().worldOffscreen()) {
+            Renderer.getInstance().getMainPass().resolveRenderScaleForGui();
+        }
+    }
+
     private static void upscale(Minecraft mc, TaaMath.Camera now, long serial) {
         //binds the main target when a mod left another framebuffer bound (as the post-process does)
         VkContext.resumeMainPass();
