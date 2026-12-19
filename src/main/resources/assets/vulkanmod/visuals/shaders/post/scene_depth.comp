@@ -5,13 +5,18 @@
 // water, and the composite lit, fogged and relit the box's faces as a surface of their own. Here such a pixel reads the depth right
 // after the translucent terrain, so it is composited as what lies behind it, the overlay's colour over it. An overlay is what was drawn
 // after the translucent terrain (in front of that depth), within OVERLAY_REACH of the camera (clouds are farther), and wrote no terrain
-// light (the terrain, entities and particles do), over a surface that did. SceneDepthMath mirrors it.
+// light (the terrain, entities and particles do). SceneDepthMath mirrors it.
+//2026-12-19:
+// whatever lies behind it, the sky and Distant Horizons' LODs too, which write no terrain light; until then only terrain. scene_copy.comp
+// composites what lies there from its own colour, and overlay.comp lays the overlay over it: its dispatch size is written here.
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0, r32f) uniform writeonly restrict image2D depthOut;
 layout(binding = 1) uniform sampler2D mainDepth;
 layout(binding = 2) uniform sampler2D afterTranslucent;
 layout(binding = 3, r32ui) uniform readonly restrict uimage2D terrainLight;
+//overlay.comp's vkCmdDispatchIndirect size, zeroed before this pass
+layout(binding = 4, std430) restrict writeonly buffer OverlayGroups { uint overlayGroups[]; };
 
 layout(location = 0) uniform mat4 invVanillaProj;
 
@@ -44,13 +49,15 @@ void main() {
     float front = texelFetch(mainDepth, p, 0).r;
     float after = texelFetch(afterTranslucent, p, 0).r;
     float depth = front;
-    if (front < after && after != FAR) {
-        uint v = imageLoad(terrainLight, p).r;
-        if (!terrainLightIs(v, front) && terrainLightIs(v, after)) {
+    if (front < after) {
+        if (!terrainLightIs(imageLoad(terrainLight, p).r, front)) {
             vec2 uvGl = vec2((float(p.x) + 0.5)/float(size.x), 1.0 - (float(p.y) + 0.5)/float(size.y));
             vec4 view = invVanillaProj*vec4(SCREEN2NDC(vec3(uvGl, front)), 1.0);
             if (length(view.xyz/view.w) <= OVERLAY_REACH) {
                 depth = after;
+                overlayGroups[0] = uint(size.x + 7)/8u;
+                overlayGroups[1] = uint(size.y + 7)/8u;
+                overlayGroups[2] = 1u;
             }
         }
     }

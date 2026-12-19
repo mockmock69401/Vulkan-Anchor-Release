@@ -94,6 +94,9 @@ public final class WaterMath {
     }
     public static final float REFLECT_EDGE_FADE = 0.05f, REFLECT_MIN_MARCH = 0.025f;
     public static final float REFRACT_BLOCKS = 0.6f, REFRACT_MAX_PIXELS = 24.0f, REFRACT_SAME_DEPTH = 0.08f;
+    /** 2026-12-19: the reflected sky map's march (reflection.comp skyMapTexel): its samples and where in a step they start. */
+    public static final int SKY_MAP_SAMPLES = 28, SKY_MAP_AURORA_STEPS = 24;
+    public static final float SKY_MAP_JITTER = 0.5f;
     public static final int REFLECT_CLOUD_MIN_SAMPLES = 4, REFLECT_CLOUD_MAX_SAMPLES = 12;
     public static final float REFLECT_CLOUD_STEP = 8.0f;
     public static final float REFLECT_CLOUD_SHADE = 0.7f;
@@ -172,6 +175,15 @@ public final class WaterMath {
         return celestial != null && celestial[0] < CELESTIAL_OWN_SKY * 0.5f;
     }
 
+    /** 2026-12-19: the square shape with the resource packs' own sun and moon (water.glsl celestialArt; SkyArt). */
+    public static final float CELESTIAL_ART = 0.25f;
+    public static final float SUN_ART_HALF = SkyArt.SUN_QUAD_HALF, MOON_ART_HALF = MoonArt.QUAD_HALF;
+    public static final float SKY_ART_COLUMNS = SkyArt.COLUMNS, SKY_ART_ROWS = SkyArt.ROWS;
+
+    public static boolean celestialArt(float[] celestial) {
+        return celestial != null && celestial[0] > CELESTIAL_ART * 0.5f && !celestialRound(celestial);
+    }
+
     /** The round sun's and moon's size (celestial z, w; 1 = 100%, an unwritten 0 is 1). */
     public static float sunScale(float[] celestial) {
         return celestial != null && celestial.length > 2 && celestial[2] > 0 ? celestial[2] : 1;
@@ -202,7 +214,7 @@ public final class WaterMath {
     }
 
     public static float moonLit(float[] celestial) {
-        if (!celestialRound(celestial)) return 1;
+        if (!celestialRound(celestial) && !celestialArt(celestial)) return 1;
         return 0.5f + 0.5f * (float) Math.cos(Math.max(0, Math.min(celestial[1], 8)) * 0.7853982f);
     }
 
@@ -515,6 +527,79 @@ public final class WaterMath {
 
     public static float reflectCoverWeight(float covered) {
         return smoothstep(COVER_LOW, COVER_HIGH, covered);
+    }
+
+    /** 2026-12-19: the light volume's sky light (0..15) at a block, -1 where it is not known. */
+    public interface SkyCells {
+        int sky(int x, int y, int z);
+
+        /** The height from which every block of the chunk is at sky 15 (the ray crosses it in one step); Integer.MAX_VALUE: not known. */
+        default int openAbove(int cx, int cz) {
+            return Integer.MAX_VALUE;
+        }
+    }
+
+    /** reflection.comp's SKY_WALK_*. */
+    public static final int SKY_WALK_CELLS = 36, SKY_WALK_STEPS = 46;
+    public static final float SKY_WALK_GROWTH = 0.15f, SKY_WALK_REACH = 96.0f, SKY_WALK_LIFT = 0.1f;
+
+    /**
+     * reflection.comp skyWalk: from a surface point (blocks) with normal n along the unit ray r through the cells: {1 where the terrain hides
+     * the sky along it, how far the cells were known}. dist: the surface's distance from the camera.
+     */
+    public static float[] skyWalk(SkyCells cells, float[] point, float[] n, float[] r, float dist) {
+        float lift = SKY_WALK_LIFT + reflectHitClearance(dist);
+        float[] from = new float[3], next = new float[3], per = new float[3];
+        int[] cell = new int[3];
+        for (int i = 0; i < 3; i++) {
+            from[i] = point[i] + n[i] * lift;
+            cell[i] = (int) Math.floor(from[i]);
+            per[i] = 1 / Math.max(Math.abs(r[i]), 0.00001f);
+            next[i] = (r[i] > 0 ? cell[i] + 1 - from[i] : from[i] - cell[i]) * per[i];
+        }
+        int sky = cells.sky(cell[0], cell[1], cell[2]);
+        if (sky <= 0) return new float[2];
+        float t = 0;
+        for (int i = 0; i < SKY_WALK_STEPS; i++) {
+            int[] to = cell.clone();
+            float at;
+            int cx = cell[0] >> 4, cz = cell[2] >> 4, above = cells.openAbove(cx, cz);
+            boolean crossed = above != Integer.MAX_VALUE && cell[1] >= above;
+            if (crossed) {
+                float outX = Math.abs(cx * 16 + (r[0] > 0 ? 16 : 0) - from[0]) * per[0], outZ = Math.abs(cz * 16 + (r[2] > 0 ? 16 : 0) - from[2]) * per[2];
+                at = Math.min(outX, outZ);
+                float down = r[1] < 0 ? (from[1] - above) * per[1] : at + 1;
+                for (int a = 0; a < 3; a++) to[a] = (int) Math.floor(from[a] + r[a] * Math.min(at, down));
+                to[0] = Math.max(cx * 16, Math.min(cx * 16 + 15, to[0]));
+                to[2] = Math.max(cz * 16, Math.min(cz * 16 + 15, to[2]));
+                if (down < at) {
+                    at = down;
+                    to[1] = above - 1;
+                } else if (outX < outZ) {
+                    to[0] = r[0] > 0 ? cx * 16 + 16 : cx * 16 - 1;
+                } else {
+                    to[2] = r[2] > 0 ? cz * 16 + 16 : cz * 16 - 1;
+                }
+                for (int a = 0; a < 3; a++) next[a] = Math.abs(to[a] + (r[a] > 0 ? 1 : 0) - from[a]) * per[a];
+            } else if (i < SKY_WALK_CELLS) {
+                int axis = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : (next[1] < next[2] ? 1 : 2);
+                at = next[axis];
+                to[axis] += (int) Math.signum(r[axis]);
+                next[axis] += per[axis];
+            } else {
+                at = t + Math.max(1, t * SKY_WALK_GROWTH);
+                for (int a = 0; a < 3; a++) to[a] = (int) Math.floor(from[a] + r[a] * at);
+            }
+            if (at > SKY_WALK_REACH) break;
+            int v = cells.sky(to[0], to[1], to[2]);
+            if (v < 0) return new float[]{0, t};
+            int moved = Math.abs(to[0] - cell[0]) + Math.abs(to[1] - cell[1]) + Math.abs(to[2] - cell[2]);
+            if (v == 0 && sky > (crossed ? 1 : moved)) return new float[]{1, at};
+            sky = v;
+            cell = to;
+            t = at;
+        }
+        return new float[]{sky == 0 ? 1 : 0, t};
     }
 
     /**

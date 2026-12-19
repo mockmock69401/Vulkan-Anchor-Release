@@ -627,7 +627,7 @@ class WaterTest {
         //Session 16c: both solid callers keep the pixel's own colour, not the sky, where their ray ran behind ground in front of them (a
         // pit's facing wall: the obsidian pit's pale edges)
         assertEquals(2, COMP.replace("\r\n", "\n").split(java.util.regex.Pattern.quote(
-                "hitColour, pathLength, blocked);\n        if (blocked > 0.5 || (w < 1.0 && reflectNearBlocked(view, toView*r, nGeom, dist, size, toWorld))) {\n"
+                "hitColour, pathLength, blocked, blocker, unseen);\n        if (blocked > 0.5 || (w < 1.0 && (reflectNearBlocked(view, toView*r, nGeom, dist, size, toWorld) || ((unseen || w > 0.0) && skyWalk(world, nGeom, r, dist).x > 0.5)))) {\n"
                         + "            reflection = own;\n        }"), -1).length - 1);
         //Session 16e (the anvil's base under its head; 16c's thin line on a pit's inner corner): ...and next to a concave edge or under
         // an overhang, where the ray meets a face before the march's first step or one the screen does not show
@@ -643,6 +643,100 @@ class WaterTest {
         assertFalse(WaterMath.nearBlocks(-20.1f, -20.05f, 0.04f, 20));
         //Past REFLECT_NEAR_MAX_DIST the line is under a pixel: no probes (their cost on a floor filling the view)
         assertFalse(WaterMath.nearBlocks(-30.1f, -30.05f, 1f, 30));
+    }
+
+    /**
+     * 2026-12-19: the reflected ray is walked through the light volume's cells, so a wall past the screen's edge hides the sky too.
+     */
+    @Test
+    void aWallHidesTheSkyOnAndOffTheScreen() {
+        float[] up = {0, 1, 0};
+        //Open ground: solid below y 63, a pool whose surface is at 62.89, a wall 12 high from x = 10
+        WaterMath.SkyCells wall = (x, y, z) -> y >= 320 ? -1 : x >= 10 && x < 13 && y < 75 ? 0 : y >= 63 ? 15 : x >= -5 && x < 8 && y >= 60 ? 14 : 0;
+        float[] point = {2.5f, 62.89f, 0.5f};
+        assertEquals(1, WaterMath.skyWalk(wall, point, up, ray(1, 0.05f), 10)[0], "a low ray meets the wall's foot");
+        assertEquals(1, WaterMath.skyWalk(wall, point, up, ray(1, 1.2f), 10)[0], "a steep one its upper part");
+        assertEquals(0, WaterMath.skyWalk(wall, point, up, ray(1, 2f), 10)[0], "over the wall");
+        assertEquals(0, WaterMath.skyWalk(wall, point, up, ray(-1, 0.05f), 10)[0], "the level shore on the other side hides nothing");
+        assertTrue(WaterMath.skyWalk(wall, point, up, ray(-1, 0.05f), 10)[1] > 40, "and is known far out");
+        //An upright ice face facing the wall
+        assertEquals(1, WaterMath.skyWalk(wall, new float[]{2, 65.5f, 0.5f}, new float[]{1, 0, 0}, ray(1, 0.1f), 10)[0]);
+        //A one-block wall at every distance the walk crosses cell by cell
+        for (int d = 2; d <= 14; d++) {
+            int at = d;
+            WaterMath.SkyCells thin = (x, y, z) -> x == at && y < 90 ? 0 : y >= 63 ? 15 : 14;
+            assertEquals(1, WaterMath.skyWalk(thin, new float[]{0.5f, 62.89f, 0.5f}, up, ray(1, 0.1f), 5)[0], "a wall " + d + " blocks away");
+        }
+    }
+
+    @Test
+    void airAndLeavesHideNoSky() {
+        float[] up = {0, 1, 0}, point = {0.5f, 62.89f, 0.5f};
+        //Leaves and a wide canopy's shade, fading by one a block to 0 and back, are walked through
+        WaterMath.SkyCells shade = (x, y, z) -> y < 63 ? 14 : Math.min(15, Math.max(0, Math.abs(x - 20) - 4));
+        assertEquals(0, WaterMath.skyWalk(shade, point, up, ray(1, 0.02f), 5)[0]);
+        //A cave's dark: hidden where the walk ends in it
+        WaterMath.SkyCells cave = (x, y, z) -> Math.max(0, 12 - x);
+        assertEquals(1, WaterMath.skyWalk(cave, point, up, ray(1, 0.02f), 5)[0]);
+        //Unknown cells, or a surface without sky light: nothing is known (the screen's march decides alone)
+        assertArrayEquals(new float[]{0, 0}, WaterMath.skyWalk((x, y, z) -> -1, point, up, ray(1, 0.5f), 5), 0);
+        assertArrayEquals(new float[]{0, 0}, WaterMath.skyWalk((x, y, z) -> 0, point, up, ray(1, 0.5f), 5), 0);
+    }
+
+    /** The steps across a chunk's open sky change nothing but the reach: both walks against the ray followed in steps of 0.01 blocks. */
+    @Test
+    void theOpenSkyAboveAChunkIsCrossedInOneStep() {
+        java.util.Random random = new java.util.Random(7);
+        int hidden = 0, wrongPlain = 0, wrongOpen = 0;
+        for (int n = 0; n < 600; n++) {
+            int wx = 18 + random.nextInt(10), top = 66 + random.nextInt(24), gap = random.nextInt(8);
+            boolean ice = n % 3 == 0;
+            WaterMath.SkyCells plain = (x, y, z) -> y < 62 || x >= wx && x < wx + 3 && y < top && (z < gap || z > gap + 2) ? 0 : y == 62 ? 14 : 15;
+            WaterMath.SkyCells open = new WaterMath.SkyCells() {
+                public int sky(int x, int y, int z) {
+                    return plain.sky(x, y, z);
+                }
+
+                public int openAbove(int cx, int cz) {
+                    int h = 63;
+                    for (int y = 63; y < 96; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+                        if (plain.sky(cx * 16 + x, y, cz * 16 + z) != 15) h = y + 1;
+                    }
+                    return h;
+                }
+            };
+            //Water, or an upright ice face whose rays may go down
+            float[] p = {random.nextFloat() * 14, ice ? 64 + random.nextFloat() * 9 : 62.89f, random.nextFloat() * 14};
+            float[] d = {1, ice ? random.nextFloat() * 2 - 1 : random.nextFloat() * 1.5f + 0.03f, random.nextFloat() - 0.5f}, normal = ice ? new float[]{1, 0, 0} : new float[]{0, 1, 0};
+            float l = WaterMath.length(d);
+            float[] r = {d[0] / l, d[1] / l, d[2] / l};
+            float[] a = WaterMath.skyWalk(plain, p, normal, r, 5), b = WaterMath.skyWalk(open, p, normal, r, 5);
+            float lift = WaterMath.SKY_WALK_LIFT + WaterMath.reflectHitClearance(5), truth = 0;
+            for (float t = 0; t < 60 && truth == 0; t += 0.01f) {
+                if (plain.sky((int) Math.floor(p[0] + normal[0] * lift + r[0] * t), (int) Math.floor(p[1] + normal[1] * lift + r[1] * t), (int) Math.floor(p[2] + r[2] * t)) == 0) truth = 1;
+            }
+            hidden += (int) truth;
+            if (a[0] != truth) wrongPlain++;
+            if (b[0] != truth) wrongOpen++;
+        }
+        assertTrue(hidden > 100 && hidden < 500, "both kinds: " + hidden);
+        assertTrue(wrongOpen <= 6 && wrongOpen <= wrongPlain, "wrong: " + wrongOpen + " with the open heights, " + wrongPlain + " without");
+    }
+
+    @Test
+    void everyReflectionAsksTheCells() {
+        String comp = COMP.replace("\r\n", "\n");
+        for (String c : new String[]{"int SKY_WALK_CELLS = " + WaterMath.SKY_WALK_CELLS, "int SKY_WALK_STEPS = " + WaterMath.SKY_WALK_STEPS,
+                "float SKY_WALK_GROWTH = " + WaterMath.SKY_WALK_GROWTH, "float SKY_WALK_REACH = " + WaterMath.SKY_WALK_REACH, "float SKY_WALK_LIFT = " + WaterMath.SKY_WALK_LIFT}) {
+            assertTrue(comp.contains("const " + c + ";"), c);
+        }
+        assertEquals(4, comp.split(Pattern.quote("skyWalk(world, nGeom, r, dist)"), -1).length - 1, "blocks, PBR, wet ground, water and ice");
+        assertTrue(comp.contains("    vec3 reflection = hiddenColour;\n    if (w < 1.0 && !hidden) {\n"));
+    }
+
+    private static float[] ray(float x, float y) {
+        float l = (float) Math.sqrt(x * x + y * y);
+        return new float[]{x / l, y / l, 0};
     }
 
     @Test
@@ -672,6 +766,11 @@ class WaterTest {
         }
         assertEquals(WaterMath.REFLECT_CLOUD_MAX_SAMPLES, WaterMath.reflectCloudSamples(500));
         assertTrue(COMP.contains("reflectedCloudMarch(world, r, interleavedGradientNoise(vec2(p)))"), "a screen-fixed jitter");
+        //2026-12-19: no noise by the sky map's texels, more samples
+        String map = COMP.substring(COMP.indexOf("void skyMapTexel() {"), COMP.indexOf("vec3 skyMapCloudDirection("));
+        assertFalse(map.substring(0, map.indexOf("} else {")).contains("interleavedGradientNoise"), "a texel covers several pixels: its noise is seen as dots");
+        assertTrue(COMP.contains("fine ? -SKY_MAP_SAMPLES :"), "always that many samples");
+        assertTrue(map.contains("reflectedCloudMarch(vec3(0.0, skyMapParams.z, 0.0), r, SKY_MAP_JITTER, true)"));
     }
 
     @Test

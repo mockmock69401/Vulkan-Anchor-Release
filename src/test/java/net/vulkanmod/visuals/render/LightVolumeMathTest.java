@@ -61,4 +61,29 @@ class LightVolumeMathTest {
         assertTrue(a < 0, "bit 31 marks a held slot");
         assertEquals(0xFFF | 0xFFF << 12 | 1 << 31, a);
     }
+
+    /** 2026-12-19: the height from which a chunk is all open sky, known once every section of the chunk is there. */
+    @Test
+    void aChunksOpenSkyStartsAboveItsHighestDarkerBlock() {
+        LightVolumeMath.Layout layout = new LightVolumeMath.Layout(5, 4, 5, -1);
+        LightVolumeMath.OpenHeights open = new LightVolumeMath.OpenHeights(layout);
+        java.nio.ByteBuffer sky = java.nio.ByteBuffer.allocate(4096), sea = java.nio.ByteBuffer.allocate(4096), dark = java.nio.ByteBuffer.allocate(4096);
+        for (int i = 0; i < 4096; i++) {
+            sky.put(i, (byte) 0xF);
+            sea.put(i, (byte) (i < 7 * 256 + 3 ? 0 : 0xF));//one block under sky 15 in the eighth layer
+        }
+        assertEquals(0, open.uploaded(-3, -1, 8, dark));
+        assertEquals(0, open.uploaded(-3, 0, 8, sea));
+        assertEquals(0, open.uploaded(-3, 1, 8, sky));
+        assertEquals(LightVolumeMath.Layout.openWord(-3, 8, 16 + 8), open.uploaded(-3, 2, 8, sky));
+        assertEquals(LightVolumeMath.Layout.openWord(-3, 8, 48 + 8), open.uploaded(-3, 2, 8, sea), "a block placed higher up");
+        assertEquals(0, open.uploaded(2, 0, 8, sky), "another chunk takes the column's slots");
+        int w = LightVolumeMath.Layout.openWord(-3, 8, 24);
+        assertEquals(24, w & 0xFFF);
+        assertTrue(w < 0 && w != LightVolumeMath.Layout.openWord(2, 8, 24) && w != LightVolumeMath.Layout.openWord(-3, 13, 24));
+        String glsl = net.vulkanmod.visuals.vk.shader.ShaderFiles.read("post/lightvolume.glsl");
+        assertTrue(glsl.contains("uint place = 0x80000000u | (uint(chunk.x & 0x3FF) << 12) | (uint(chunk.y & 0x1FF) << 22);"));
+        assertEquals(25, layout.columns());
+        assertEquals(layout.slot(-3, -1, 8), layout.column(-3, 8), "the lowest section's slot");
+    }
 }

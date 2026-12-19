@@ -13,6 +13,8 @@ import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkImageCopy;
+import org.lwjgl.vulkan.VkMemoryBarrier;
 
 import java.nio.ByteBuffer;
 import java.util.HashMap;
@@ -24,11 +26,18 @@ import java.util.regex.Pattern;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * The pack's {@code shadow} program over VulkanMod's compiled terrain (spec 2.1 row 1): every layer but the translucent one,
- * of the sections the shadow camera can see, into shadowtex0 (a D32 map of shadowMapResolution) and the shadowcolor buffers
- * the program writes. shadowtex1 is the same map, since no translucent terrain is drawn. The entities and block entities the
- * camera's view drew this frame (PackEntityCapture) cast too, unless shadowEntities or shadowBlockEntities is false; the hand
- * casts no shadow. The program reads the uniforms of the frame with the shadow camera as its model-view and projection.
+ * The pack's {@code shadow} program over VulkanMod's compiled terrain (spec 2.1 row 1) of the sections the shadow camera can
+ * see, into shadowtex0 (a D32 map of shadowMapResolution) and the shadowcolor buffers the program writes. The entities and block
+ * entities the camera's view drew this frame (PackEntityCapture) cast too, unless shadowEntities or shadowBlockEntities is false;
+ * the hand casts no shadow.
+ * <p>
+ * 2026-12-19: then the translucent terrain (water,
+ * stained glass, ice) over that, unless shadowTranslucent is false, and shadowtex1 is the map as it was before it, as Iris gives
+ * them. Until then no translucent terrain was drawn and both were one map: where a pack sees the sun reach a point through
+ * something see-through (lit in shadowtex1, dark in shadowtex0) it takes the light's colour from the shadowcolors, and Complementary
+ * gives the light shafts under water no density anywhere else, nor had the sea floor its caustics.
+ * <p>
+ * The program reads the uniforms of the frame with the shadow camera as its model-view and projection.
  */
 final class PackShadow {
     /** Reads a sampler of the shadow program that is not the block atlas: {view, sampler}, the image moved to a readable layout. */
@@ -47,6 +56,11 @@ final class PackShadow {
     private final int[] blockIds;
     private final float[][] clearColours;
     private final VkImage2D depth;
+    /** shadowtex1, the map without the translucent terrain; null when the pack wants none in it (both are depth then). */
+    private final VkImage2D opaqueDepth;
+    /** The translucent terrain's render pass: renderPass's attachments, kept as they are. */
+    private long translucentPass;
+    private int lastTranslucentDraws;
     private final VkImage2D[] colours = new VkImage2D[MAX_COLOURS];
     private final int[] samplerBindings;
     private final String[] samplerNames, samplerTypes;
@@ -217,8 +231,15 @@ final class PackShadow {
             this.samplerTypes[i] = opaques.get(i).type();
         }
         this.depth = VkImage2D.createDepth(VK_FORMAT_D32_SFLOAT, this.resolution, this.resolution,
-                VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+                VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+        this.opaqueDepth = !translucentCasts(properties) ? null : VkImage2D.createDepth(VK_FORMAT_D32_SFLOAT, this.resolution, this.resolution,
+                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
         this.atlasSampler = VkSamplers.nearestClamp();
+    }
+
+    /** shaders.properties' shadowTranslucent (spec 3.2), on unless false. */
+    static boolean translucentCasts(PackProperties properties) {
+        return !"false".equalsIgnoreCase(String.valueOf(properties.get("shadowTranslucent")).strip());
     }
 
     /** The shadow pass of a translated {@code shadow} program, or null (with a note) when it cannot run. */
@@ -278,6 +299,7 @@ final class PackShadow {
             this.clearColours[i] = colour;
         }
         this.renderPass = PackVk.clearingRenderPass(formats, VK_FORMAT_D32_SFLOAT, true);
+        if (this.opaqueDepth != null) this.translucentPass = PackVk.clearingRenderPass(formats, VK_FORMAT_D32_SFLOAT, false, false);
         long[] views = new long[this.outputs.length + 1];
         for (int i = 0; i < this.outputs.length; i++) views[i] = this.colours[this.outputs[i]].view();
         views[this.outputs.length] = this.depth.view();
@@ -358,9 +380,19 @@ final class PackShadow {
         return this.resolution;
     }
 
-    /** shadowtex0 and shadowtex1. */
+    /** shadowtex0: the whole map. */
     VkImage2D depth() {
         return this.depth;
+    }
+
+    /** shadowtex1: the map without the translucent terrain. */
+    VkImage2D opaqueDepth() {
+        return this.opaqueDepth != null ? this.opaqueDepth : this.depth;
+    }
+
+    /** Translucent terrain draws recorded into the last map. */
+    int lastTranslucentDraws() {
+        return this.lastTranslucentDraws;
     }
 
     /** shadowcolorN, or null when the program does not write it. */
@@ -385,6 +417,7 @@ final class PackShadow {
 
     void tick() {
         this.depth.tick();
+        if (this.opaqueDepth != null) this.opaqueDepth.tick();
         for (VkImage2D c : this.colours) if (c != null) c.tick();
     }
 
@@ -487,6 +520,8 @@ final class PackShadow {
                     this.set1Layout, this.samplerBindings, entityViews, entitySamplers);
         }
         vkCmdEndRenderPass(cmd);
+        this.lastTranslucentDraws = this.opaqueDepth == null ? 0 : drawTranslucent(cmd, values.get("cameraPosition"),
+                new Matrix4f(projection).mul(view), atlas, set0, set1);
         // What the program stored (voxels) before the shadowcomp and later passes read it
         for (PackStorage.Image image : this.storageImages) {
             if (image != null) {
@@ -504,6 +539,46 @@ final class PackShadow {
                     VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                     VK_ACCESS_SHADER_READ_BIT);
         }
+    }
+
+    /**
+     * After the opaque casters, outside the render pass: their depth kept as shadowtex1, then the translucent terrain drawn over the map by
+     * the same program, without blending, as Iris draws its shadow pass. The attachments are left in their attachment layouts.
+     */
+    private int drawTranslucent(VkCommandBuffer cmd, double[] cam, Matrix4f lightViewProjection, long atlas, long set0, long set1) {
+        int tests = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        int readers = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        this.depth.assumeLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        this.depth.transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, tests, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+        this.opaqueDepth.transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, readers, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkImageCopy.Buffer region = VkImageCopy.calloc(1, stack);
+            region.get(0).srcSubresource().set(VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1);
+            region.get(0).dstSubresource().set(VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1);
+            region.get(0).extent().set(this.resolution, this.resolution, 1);
+            vkCmdCopyImage(cmd, this.depth.handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, this.opaqueDepth.handle(),
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
+            // The opaque casters' colours before the translucent ones'
+            VkMemoryBarrier.Buffer colours = VkMemoryBarrier.calloc(1, stack).sType$Default().srcAccessMask(VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT)
+                    .dstAccessMask(VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, colours, null, null);
+        }
+        this.opaqueDepth.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                readers, VK_ACCESS_SHADER_READ_BIT);
+        this.depth.transition(cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, tests,
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+        if (atlas == 0 || cam == null) return 0;
+        PackVk.beginPass(cmd, this.translucentPass, this.framebuffer, this.resolution, this.resolution);
+        PackVk.viewport(cmd, this.resolution, this.resolution);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipeline);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.layout, 0, this.set2Layout == 0 ? stack.longs(set0, set1)
+                    : stack.longs(set0, set1, this.objects.set(this.set2Layout, this.program.buffers())), null);
+        }
+        int draws = PackTerrainDraw.drawTranslucent(cmd, this.layout, (x, y, z) -> inBox(lightViewProjection, x, y, z), cam[0], cam[1], cam[2], reach());
+        vkCmdEndRenderPass(cmd);
+        return draws;
     }
 
     /** How far from the camera (horizontally) the map's sections are looked for. */
@@ -545,7 +620,8 @@ final class PackShadow {
 
     /** Frees everything once no submitted frame can still use it. */
     void free() {
-        VkImage2D depth = this.depth;
+        VkImage2D depth = this.depth, opaqueDepth = this.opaqueDepth;
+        long translucentPass = this.translucentPass;
         VkImage2D[] colours = this.colours.clone();
         VkGpuBuffer[] ubos = this.ubos;
         long set2 = this.set2Layout;
@@ -571,6 +647,8 @@ final class PackShadow {
             if (frag != 0) vkDestroyShaderModule(device, frag, null);
             if (geom != 0) vkDestroyShaderModule(device, geom, null);
             depth.free();
+            if (opaqueDepth != null) opaqueDepth.free();
+            if (translucentPass != 0) vkDestroyRenderPass(device, translucentPass, null);
             for (VkImage2D c : colours) if (c != null) c.free();
             if (ubos != null) for (VkGpuBuffer b : ubos) if (b != null) b.free();
             VkSamplers.free(sampler);

@@ -5,6 +5,7 @@ import net.vulkanmod.visuals.vk.LooseUniformWriter;
 import net.vulkanmod.visuals.vk.VkBindings;
 import net.vulkanmod.visuals.vk.VkComputeProgram;
 import net.vulkanmod.visuals.vk.VkFrames;
+import net.vulkanmod.visuals.vk.VkGpuBuffer;
 import net.vulkanmod.visuals.vk.VkImage2D;
 import net.vulkanmod.visuals.vk.VkSamplers;
 import org.joml.Matrix4fc;
@@ -29,7 +30,9 @@ public final class VkDepthCapture {
     public static final int BEFORE = 0, AFTER = 1, TERRAIN = 2;
     private static final int DST = 0, SRC = 1;
     /** scene_depth.comp's bindings and its uniform. */
-    static final int SCENE_MAIN = 1, SCENE_AFTER = 2, SCENE_TERRAIN_LIGHT = 3, SCENE_INV_PROJ = 0;
+    static final int SCENE_MAIN = 1, SCENE_AFTER = 2, SCENE_TERRAIN_LIGHT = 3, SCENE_OVERLAY_GROUPS = 4, SCENE_INV_PROJ = 0;
+    /** 2026-12-19: overlay.comp's dispatch size, written by the scene depth pass (0 groups while it looks through no overlay). */
+    private final VkGpuBuffer overlayGroups;
 
     /** The frame each copy was taken in. */
     static final class Serials {
@@ -68,6 +71,7 @@ public final class VkDepthCapture {
         VkComputeProgram program = null, colourProgram = null, sceneProgram = null;
         LooseUniformWriter sceneUniforms;
         long nearest = 0;
+        VkGpuBuffer overlayGroups;
         try {
             program = VkComputeProgram.of("postDepthCapture");
             if (program.meta().pushSize() != 0) throw new IllegalStateException("postDepthCapture: expected no loose uniforms");
@@ -76,6 +80,7 @@ public final class VkDepthCapture {
             sceneUniforms = new LooseUniformWriter(sceneProgram.meta());
             if (sceneUniforms.inUniformBuffer()) throw new IllegalStateException("postSceneDepth: expected its uniform in push constants");
             nearest = VkSamplers.nearestClamp();
+            overlayGroups = VkGpuBuffer.device(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         } catch (RuntimeException | LinkageError e) {
             if (program != null) program.free();
             if (colourProgram != null) colourProgram.free();
@@ -88,6 +93,7 @@ public final class VkDepthCapture {
         this.sceneProgram = sceneProgram;
         this.sceneUniforms = sceneUniforms;
         this.nearest = nearest;
+        this.overlayGroups = overlayGroups;
     }
 
     /** Recreates the images at a new size; the old ones are freed once the frames that may use them have completed. */
@@ -173,12 +179,31 @@ public final class VkDepthCapture {
         this.scene.transitionFromUndefined(cmd, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_ACCESS_SHADER_WRITE_BIT);
         this.sceneUniforms.putMat4(SCENE_INV_PROJ, invVanillaProj);
+        //The last frame's dispatch read it
+        barrier(cmd, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+        vkCmdFillBuffer(cmd, this.overlayGroups.handle(), 0, VK_WHOLE_SIZE, 0);
+        barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
         this.sceneProgram.dispatchWithPush(cmd, new VkBindings().storageImage(DST, this.scene.view()).sampledView(SCENE_MAIN, mainDepthView, this.nearest)
-                        .sampledView(SCENE_AFTER, this.after.sampledView(), this.nearest).storageImage(SCENE_TERRAIN_LIGHT, terrainLightView),
+                        .sampledView(SCENE_AFTER, this.after.sampledView(), this.nearest).storageImage(SCENE_TERRAIN_LIGHT, terrainLightView)
+                        .storage(SCENE_OVERLAY_GROUPS, this.overlayGroups),
                 this.sceneUniforms.buffer(), (this.width + 7) / 8, (this.height + 7) / 8, 1);
         this.scene.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        barrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
         return this.scene.sampledView();
+    }
+
+    /** overlay.comp's vkCmdDispatchIndirect arguments, after sceneDepth. */
+    public VkGpuBuffer overlayGroups() {
+        return this.overlayGroups;
+    }
+
+    private static void barrier(VkCommandBuffer cmd, int srcStage, int srcAccess, int dstStage, int dstAccess) {
+        try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            org.lwjgl.vulkan.VkMemoryBarrier.Buffer b = org.lwjgl.vulkan.VkMemoryBarrier.calloc(1, stack).sType$Default().srcAccessMask(srcAccess)
+                    .dstAccessMask(dstAccess);
+            vkCmdPipelineBarrier(cmd, srcStage, dstStage, 0, b, null, null);
+        }
     }
 
     /** The colour copy's view when it was taken in this frame at this size, else 0. */
@@ -216,6 +241,7 @@ public final class VkDepthCapture {
         this.program.free();
         this.colourProgram.free();
         this.sceneProgram.free();
+        this.overlayGroups.free();
         VkSamplers.free(this.nearest);
         if (this.before != null) {
             this.before.free();

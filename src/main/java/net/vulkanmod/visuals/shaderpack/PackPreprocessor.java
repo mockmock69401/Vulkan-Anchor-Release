@@ -192,6 +192,26 @@ public final class PackPreprocessor {
         return pragmas.isEmpty() ? null : pragmas.toString();
     }
 
+    /**
+     * Every run of blank lines left out. 2026-12-19: the preprocessor keeps a line for every comment, directive and branch not taken,
+     * so most of a stage's lines are blank, and each later pass read them all.
+     */
+    static String foldBlankLines(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        for (int at = 0; at < text.length(); ) {
+            int end = text.indexOf('\n', at);
+            if (end < 0) end = text.length() - 1;
+            for (int i = at; i <= end; i++) {
+                if (text.charAt(i) > ' ') {
+                    out.append(text, at, end + 1);
+                    break;
+                }
+            }
+            at = end + 1;
+        }
+        return out.toString();
+    }
+
     /** Runs {@link #expand}'s text through the GLSL preprocessor with these macros. */
     public static Result preprocess(String expanded, String name, Map<String, String> macros) throws PackException {
         Matcher v = VERSION.matcher(expanded);
@@ -224,7 +244,7 @@ public final class PackPreprocessor {
             ByteBuffer bytes = Shaderc.shaderc_result_get_bytes(result);
             byte[] arr = new byte[bytes.remaining()];
             bytes.get(arr);
-            return new Result(new String(arr, java.nio.charset.StandardCharsets.UTF_8), version, profile);
+            return new Result(foldBlankLines(new String(arr, java.nio.charset.StandardCharsets.UTF_8)), version, profile);
         } finally {
             if (result != 0L) Shaderc.shaderc_result_release(result);
             memFree(entry);

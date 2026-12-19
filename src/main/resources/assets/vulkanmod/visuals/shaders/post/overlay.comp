@@ -1,0 +1,33 @@
+#version 450
+//2026-12-19: a mod's overlay laid over the finished scene. Where the scene depth looks through one
+// (scene_depth.comp), the composite and the reflection drew what lies behind it, as if the overlay were not there; here it is laid over
+// that: the share of the light it lets through (vanilla's colour with it against the one before it) and what it adds. After the
+// reflection, so the water's refraction does not bend its edges and its reflections lie behind it. Dispatched indirectly: scene_depth.comp
+// writes the size, none while no overlay is on screen. SceneDepthMath mirrors it.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0, rgba16f) uniform restrict image2D scene;
+layout(binding = 1) uniform sampler2D mainColour;
+layout(binding = 2) uniform sampler2D colourAfterTranslucent;
+layout(binding = 3) uniform sampler2D drawnDepth;
+layout(binding = 4) uniform sampler2D sceneDepth;
+
+#import <vulkanmod:visuals/post/postmath.glsl>
+
+//The slack keeps the share at 1 where what lies behind is too dark to tell (a night sky's few 8-bit steps)
+const float OVERLAY_DARK_SLACK = 0.0005;
+vec3 overlayLaid(vec3 lit, vec3 shown, vec3 behind) {
+    vec3 s = vanillaToScene(shown), b = vanillaToScene(behind);
+    float keep = min((s.r + s.g + s.b + OVERLAY_DARK_SLACK)/(b.r + b.g + b.b + OVERLAY_DARK_SLACK), 1.0);
+    return lit*keep + max(s - b*keep, vec3(0.0));
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(scene))) || texelFetch(drawnDepth, p, 0).r >= texelFetch(sceneDepth, p, 0).r) {
+        return;
+    }
+    vec4 lit = imageLoad(scene, p);
+    lit.rgb = overlayLaid(lit.rgb, texelFetch(mainColour, p, 0).rgb, texelFetch(colourAfterTranslucent, p, 0).rgb);
+    imageStore(scene, p, lit);
+}

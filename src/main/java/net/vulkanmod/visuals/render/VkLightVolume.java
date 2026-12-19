@@ -18,19 +18,21 @@ public final class VkLightVolume {
     private final LightVolumeMath.Layout layout;
     private final VkGpuBuffer data, ready;
     private final long key;
+    private final LightVolumeMath.OpenHeights open;
     private long clearedSerial = -1;
 
     public VkLightVolume(LightVolumeMath.Layout layout) {
         this.layout = layout;
         VkGpuBuffer data = VkGpuBuffer.device(layout.bytes(), USAGE);
         try {
-            this.ready = VkGpuBuffer.device((long) layout.slots() * 4, USAGE);
+            this.ready = VkGpuBuffer.device((long) (layout.slots() + layout.columns()) * 4, USAGE);
         } catch (RuntimeException e) {
             data.free();
             throw e;
         }
         this.data = data;
         this.key = MemoryUtil.nmemAlloc(4);
+        this.open = new LightVolumeMath.OpenHeights(layout);
     }
 
     public LightVolumeMath.Layout layout() {
@@ -59,6 +61,7 @@ public final class VkLightVolume {
             vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                     0, barrier, null, null);
         }
+        if (again) this.open.clear();//the first clear comes after the first sections are queued, which it does not touch
         this.clearedSerial = VkFrames.serial();
         return again;
     }
@@ -69,6 +72,8 @@ public final class VkLightVolume {
         upload.upload(this.data, (long) slot * LightVolumeMath.SECTION_BYTES, MemoryUtil.memAddress(bytes), LightVolumeMath.SECTION_BYTES);
         MemoryUtil.memPutInt(this.key, this.layout.key(sx, sy, sz));
         upload.upload(this.ready, (long) slot * 4, this.key, 4);
+        MemoryUtil.memPutInt(this.key, this.open.uploaded(sx, sy, sz, bytes));
+        upload.upload(this.ready, (long) (this.layout.slots() + this.layout.column(sx, sz)) * 4, this.key, 4);
     }
 
     /** Only once no submitted frame can still use it. */

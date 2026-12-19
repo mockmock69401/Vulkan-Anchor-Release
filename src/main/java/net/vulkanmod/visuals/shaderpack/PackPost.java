@@ -232,6 +232,8 @@ public final class PackPost {
             debugSetLayout, debugLayout, debugFrag, mergeFrag, mergeSetLayout, mergeLayout, mergePipeline, mergeSkyFrag, mergeSkyPipeline;
     private VkImage2D depth0, finalImage, shadowDepth, white, black, black3D, blackUint, blackSint, blackUint3D, blackSint3D;
     private PackShadow shadow;
+    /** Some program reads watershadow: shadow is then the map without the translucent terrain (shadowtex1), as OptiFine names them. */
+    private boolean waterShadow;
     private PackGbuffers gbuffers, water, entities, blockEntities, hand, sky, skyTextured;
     /** The particles (opaque with the entities, blended after the water), the rain and snow and vanilla's clouds. */
     private PackGbuffers particles, particlesLate, weather, clouds;
@@ -345,6 +347,7 @@ public final class PackPost {
         try {
             post.objects = PackStorage.parse(properties, deferred, notes);
             post.build(pack, programs, settings, properties);
+            post.waterShadow = readsWaterShadow(programs) || readsWaterShadow(java.util.Arrays.asList(terrain, water));
             if (shadow != null) post.shadow = PackShadow.create(shadow, geometry.dhShadow(), settings, properties, blockIds, deferred, notes,
                     post.objects);
             if (terrain != null) {
@@ -1496,7 +1499,7 @@ public final class PackPost {
         // Once, when the world around has had time to load
         if (this.shadowFrames++ == 600) {
             VisualsLog.info("Shader pack shadow map " + this.shadow.resolution() + "x" + this.shadow.resolution() + ": " + this.shadow.lastDraws()
-                    + " terrain draws, " + this.shadow.lastEntityDraws() + " entity batches, " + this.shadow.lastLodDraws() + " LOD draws");
+                    + " terrain draws, " + this.shadow.lastTranslucentDraws() + " translucent, " + this.shadow.lastEntityDraws() + " entity batches, " + this.shadow.lastLodDraws() + " LOD draws");
         }
     }
 
@@ -1564,8 +1567,7 @@ public final class PackPost {
 
     /** The image a sampler of a pass reads when the pack gives it no custom texture. */
     private VkImage2D resolve(String name, String type) {
-        VkImage2D shadowMap = this.shadow != null ? this.shadow.depth() : this.shadowDepth;
-        if (type.equals("sampler2DShadow")) return shadowMap;
+        if (type.equals("sampler2DShadow")) return shadowMap(name);
         int buffer = bufferIndex(name);
         if (buffer >= 0) return this.images[buffer] != null ? this.images[buffer][this.main[buffer]] : this.black;
         return switch (name) {
@@ -1574,7 +1576,7 @@ public final class PackPost {
             // Iris's DH depths: with the LODs' water, and without it; nothing (1) without the LODs
             case "dhDepthTex", "dhDepthTex0" -> this.lodDepth0 != null ? this.lodDepth0 : this.white;
             case "dhDepthTex1" -> this.lodDepth1 != null ? this.lodDepth1 : this.white;
-            case "shadowtex0", "shadowtex1", "shadow", "watershadow" -> shadowMap;
+            case "shadowtex0", "shadowtex1", "shadowtex0HW", "shadowtex1HW", "shadow", "watershadow" -> shadowMap(name);
             case "shadowcolor0", "shadowcolor", "shadowcolor1" -> {
                 VkImage2D c = this.shadow == null ? null : this.shadow.colour(name.equals("shadowcolor1") ? 1 : 0);
                 yield c != null ? c : this.white;
@@ -1582,6 +1584,24 @@ public final class PackPost {
             case "hz_texture", "gtexture", "tex", "lightmap", "specular" -> this.white;
             default -> this.black;
         };
+    }
+
+    private VkImage2D shadowMap(String name) {
+        if (this.shadow == null) return this.shadowDepth;
+        return opaqueShadow(name, this.waterShadow) ? this.shadow.opaqueDepth() : this.shadow.depth();
+    }
+
+    /** Whether a shadow sampler reads the map without the translucent terrain: shadowtex1, and shadow where the pack has a watershadow. */
+    static boolean opaqueShadow(String name, boolean waterShadow) {
+        return name.startsWith("shadowtex1") || waterShadow && name.equals("shadow");
+    }
+
+    private static boolean readsWaterShadow(List<PackPrograms.Translated> programs) {
+        for (PackPrograms.Translated t : programs) {
+            if (t == null) continue;
+            for (PackGlslTranslator.Opaque o : t.program().opaques()) if (o.name().equals("watershadow")) return true;
+        }
+        return false;
     }
 
     private long sampler(String name, String type) {

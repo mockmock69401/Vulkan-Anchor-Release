@@ -239,6 +239,14 @@ bool celestialOwnSky(vec4 celestial) {
     return celestial.x < CELESTIAL_OWN_SKY*0.5;
 }
 
+//2026-12-19: the celestial slot's x at CELESTIAL_ART
+// with the square shape when the resource packs' own sun and moon are known (SkyArt, bound as moonFace then): drawn as they are in
+// place of the plain squares, the moon with its phase. The sky keeps vanilla's moon (vanillaStars), which is the same art
+const float CELESTIAL_ART = 0.25;
+bool celestialArt(vec4 celestial) {
+    return celestial.x > CELESTIAL_ART*0.5 && !celestialRound(celestial);
+}
+
 //The round sun's and moon's size (1 = 100%; a slot nobody wrote is 0: 1)
 float sunScale(vec4 celestial) {
     return celestial.z > 0.0 ? celestial.z : 1.0;
@@ -275,9 +283,9 @@ float sunShape(vec3 dir, vec3 centre, vec4 celestial) {
     return roundCover(uv, r)*(1.0 - SUN_LIMB_DARKENING*(1.0 - mu))/(1.0 - SUN_LIMB_DARKENING/3.0)*flux;
 }
 
-//The share of the moon's face that is lit at phase 0..7 (1 full, 0 new): (1 + cos phi)/2 with phi = phase x 45 degrees; 1 for the square
+//The share of the moon's face that is lit at phase 0..7 (1 full, 0 new): (1 + cos phi)/2 with phi = phase x 45 degrees; 1 for the plain square
 float moonLit(vec4 celestial) {
-    if (!celestialRound(celestial)) {
+    if (!celestialRound(celestial) && !celestialArt(celestial)) {
         return 1.0;
     }
     return 0.5 + 0.5*cos(clamp(celestial.y, 0.0, 8.0)*0.7853982);
@@ -355,6 +363,54 @@ float moonShape(vec3 dir, vec3 centre, vec4 celestial) {
     return min(cover*face.x*mix(MOON_EARTHSHINE, relief, lit), MOON_FACE_MAX);
 }
 
+//2026-12-19: the half sizes of vanilla's quads (LevelRenderer.renderSky: 30 and 20 at a distance of 100) and SkyArt's cells
+const float SUN_ART_HALF = 0.3;
+const float MOON_ART_HALF = 0.2;
+const float SKY_ART_COLUMNS = 4.0;
+const float SKY_ART_ROWS = 3.0;
+
+#ifdef MOON_FACE_PIXEL
+//The art's colour (linear) along dir on the quad of half size |h| facing centre, its cell of SkyArt's image; h below 0: both axes the
+// other way round, as vanilla lays the moon's texture. 0 outside the quad. Its texels keep crisp edges one pixel wide
+vec3 skyArtAt(vec3 dir, vec3 centre, float h, vec2 cell) {
+    vec2 uv;
+    if (!discPlane(dir, centre, uv)) {
+        return vec3(0.0);
+    }
+    vec2 at = 0.5 + uv/(2.0*h);
+    if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, vec2(1.0)))) {
+        return vec3(0.0);
+    }
+    vec2 size = vec2(textureSize(moonFace, 0));
+    vec2 n = size/vec2(SKY_ART_COLUMNS, SKY_ART_ROWS);
+    vec2 t = at*n;
+    float w = clamp(MOON_FACE_PIXEL*n.x/(2.0*abs(h)), 0.01, 1.0);
+    vec2 f = fract(t);
+    t = floor(t) + clamp(f/w, 0.0, 0.5) + clamp((f - 1.0)/w + 0.5, 0.0, 0.5);
+    return displayToLinear(textureLod(moonFace, (cell*n + clamp(t, vec2(0.5), n - 0.5))/size, 0.0).rgb);
+}
+#endif
+
+//The sun's and the moon's shape and colour along dir: the resource packs' art (celestialArt), else sunShape's and moonShape's white
+vec3 sunSeen(vec3 dir, vec3 centre, vec4 celestial) {
+#ifdef MOON_FACE_PIXEL
+    if (celestialArt(celestial)) {
+        return skyArtAt(dir, centre, SUN_ART_HALF, vec2(0.0, 2.0));
+    }
+#endif
+    return vec3(sunShape(dir, centre, celestial));
+}
+
+vec3 moonSeen(vec3 dir, vec3 centre, vec4 celestial) {
+#ifdef MOON_FACE_PIXEL
+    if (celestialArt(celestial)) {
+        float phase = floor(clamp(celestial.y, 0.0, 7.0) + 0.5);
+        return skyArtAt(dir, centre, -MOON_ART_HALF, vec2(mod(phase, 4.0), floor(phase/4.0)));
+    }
+#endif
+    return vec3(moonShape(dir, centre, celestial));
+}
+
 //vanillaStars' residue kept along dir: all of it with the square moon; with the round moon none inside vanilla's square moon (W6 draws the
 // moon itself, moonDisc). 0..1
 float vanillaMoonKept(Atmosphere a, vec3 dir, vec4 celestial, float mask) {
@@ -411,7 +467,7 @@ vec3 moonRadiance(Atmosphere a) {
 
 //The sun disc seen along dir (sky pixels and reflected sky): sunRadiance times its shape (celestial: the shape slot), 0 outside
 vec3 sunDisc(Atmosphere a, vec3 dir, vec4 celestial) {
-    return sunRadiance(a)*sunShape(dir, a.sun.xyz, celestial);
+    return sunRadiance(a)*sunSeen(dir, a.sun.xyz, celestial);
 }
 
 //The round moon on sky pixels (the composite): moonRadiance times its phase-lit shape; 0 with the square moon (vanilla's moon, with its
@@ -426,7 +482,7 @@ vec3 moonDisc(Atmosphere a, vec3 dir, vec4 celestial) {
 //One disc of brightness radiance facing centre in a reflected direction r: the mirrored disc (sharp: its shape along r) on calm water, a
 // round lobe cos^GLINT_POWER at GLINT_PEAK of its brightness (times lit, the share of the disc that shines) where the water ripples
 // (ripple 0..1, rippleAmount), mixed by ripple
-vec3 glintOf(vec3 radiance, vec3 r, vec3 centre, float sharp, float lit, float ripple) {
+vec3 glintOf(vec3 radiance, vec3 r, vec3 centre, vec3 sharp, float lit, float ripple) {
     vec3 mirrored = radiance*sharp;
     float k = ripple > 0.0 ? min(ripple, 1.0) : 0.0;
     if (k <= 0.0) {
@@ -442,8 +498,8 @@ vec3 glintOf(vec3 radiance, vec3 r, vec3 centre, float sharp, float lit, float r
 vec3 discGlint(Atmosphere a, vec3 r, float ripple, float sunVisibility, vec4 celestial) {
     float v = sunVisibility > 0.0 ? min(sunVisibility, 1.0) : 0.0;
     vec3 moon = -a.sun.xyz;
-    return glintOf(sunRadiance(a), r, a.sun.xyz, sunShape(r, a.sun.xyz, celestial), 1.0, ripple)*v
-            + glintOf(moonRadiance(a), r, moon, moonShape(r, moon, celestial), moonLit(celestial), ripple);
+    return glintOf(sunRadiance(a), r, a.sun.xyz, sunSeen(r, a.sun.xyz, celestial), 1.0, ripple)*v
+            + glintOf(moonRadiance(a), r, moon, moonSeen(r, moon, celestial), moonLit(celestial), ripple);
 }
 
 //The sky seen in a reflected direction r without the clouds (B8): the sky colour for the direction, its glow and the discs (or
