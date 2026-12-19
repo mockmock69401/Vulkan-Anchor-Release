@@ -1407,6 +1407,7 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
             lit = mix(lit, max(lit, lightAll*perLight*LIGHT_WATER_ALBEDO), floorWeight*bodyShare);
         }
         if (water) {
+            lit *= waterFloorLight(kind, dir.y, waterParams.x);
             //W6: the water's colour over its depth, lit by what a white texel here receives (before the haze); 2026-11-10 (session 8): the
             // light times the picked water colour's tint is the body colour times it (waterColour uses light only there)
 #ifdef ATMOSPHERE_TINTS

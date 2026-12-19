@@ -61,6 +61,16 @@ public final class PostMath {
     public static final float EXPOSURE_SCALE = 1.0f;
     /** The bloom's mix weight at bloom 100. 2026-10-24 (CTE2: "no haze at all, even at 100%"): 0.15 changed the screen by 4-5/255. */
     public static final float BLOOM_MIX = 0.45f;
+    /**
+     * 2026-12-19: the bloom's share with the sun high. The
+     * bloom mixes the whole blurred picture in, so by day it laid the bright sky over every dark place (a forest's shade 15 of 255
+     * lighter at bloom 35). Full at night (the sine of the sun's height at BLOOM_SUN_LOW and below), where the lamps glow.
+     */
+    public static final float BLOOM_DAY = 0.45f, BLOOM_SUN_LOW = -0.1f, BLOOM_SUN_HIGH = 0.3f;
+
+    public static float bloomDay(float sunHeight) {
+        return 1 - (1 - BLOOM_DAY) * AtmosphereMath.smoothstep(BLOOM_SUN_LOW, BLOOM_SUN_HIGH, sunHeight);
+    }
     /** The light shafts' scale at light shafts 100 (shaftLight is the colour at full strength). */
     public static final float SHAFT_SCALE = 1.0f;
     /**

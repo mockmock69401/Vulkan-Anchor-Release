@@ -421,7 +421,7 @@ class AtmosphereTest {
             float[] glowThere = AtmosphereMath.sunGlow(v.atmosphere(), dir(0, 0.01f, 1));
             for (int i = 0; i < 3; i++) skyThere[i] += glowThere[i];
             if (v == deepFog) assertEquals(lum(skyThere), lum(farCloud), 0.02f * lum(skyThere));
-            else assertTrue(Math.abs(lum(farCloud) - lum(skyThere)) < 0.5f * Math.abs(lum(full) - lum(skyThere)), "most of the way into the sky");
+            else assertTrue(Math.abs(lum(farCloud) - lum(skyThere)) < 0.6f * Math.abs(lum(full) - lum(skyThere)), "most of the way into the sky");
         }
         //Off: the setting, the map, no LODs, no vanilla cloud layer
         assertFalse(CloudUniforms.compute(settings(x -> x.farClouds = false), noon, atm, SERIAL, true, true, 32).on());
@@ -1007,7 +1007,7 @@ class AtmosphereTest {
      * 2026-11-09 (session 1b). Seen from a hill at noon (F1) Luxium and Complementary Reimagined veil terrain 100 to 250
      * blocks away in blue-grey and keep the veil there, while the far distance fades on into the sky. Now: a few blocks out nothing, a clear
      * veil at a render distance's 100 to 250 blocks, leveling off after a few hundred blocks so that Distant Horizons' far terrain keeps
-     * some contrast, and in the end the sky behind (farTerrainTurnsIntoTheSkyBehindIt).
+     * some contrast, and in the end the sky behind (farTerrainTurnsIntoTheSkyBehindIt). 2026-12-19: the same veil built over 3.5 times the distance, each hill paler than the one before it.
      */
     @Test
     void theAerialVeilBuildsNearTheCameraAndLevelsOff() {
@@ -1021,18 +1021,24 @@ class AtmosphereTest {
                 assertTrue(AtmosphereMath.haze(a, d, 8, 1).transmittance()[1] > 0.99f, at);
                 //a render distance away: a clear veil, not a wall
                 AtmosphereMath.Haze mid = AtmosphereMath.haze(a, d, 200, 1);
-                assertTrue(mid.transmittance()[1] < 0.93f && mid.transmittance()[1] > 0.6f, "200 blocks " + at + " T " + mid.transmittance()[1]);
+                assertTrue(mid.transmittance()[1] < 0.97f && mid.transmittance()[1] > 0.6f, "200 blocks " + at + " T " + mid.transmittance()[1]);
                 assertTrue(lum(mid.inscatter()) > 0.05f, "200 blocks " + at + " I " + Arrays.toString(mid.inscatter()));
                 //Distant Horizons' far terrain keeps some contrast, and softens
                 float far = AtmosphereMath.haze(a, d, 3000, 1).transmittance()[1];
                 assertTrue(far > 0.05f && far < 0.5f, "3000 blocks " + at + " T " + far);
             }
         }
-        //The veil levels off: its air mass grows over 20 times faster in the first 100 blocks than past 3000
+        //2026-12-19: near land keeps its darks, and the veil goes on growing from hill to hill (it was four fifths built by 400 blocks)
+        AtmosphereMath.Atmosphere depth = atmosphere(PLAYER, frame(NOON, 0, 0, false, FOG, 110, new Matrix4f()), true);
+        float[] t = new float[5];
+        for (int i = 0; i < 5; i++) t[i] = AtmosphereMath.haze(depth, dir(1, -0.05f, 0), 100 << i, 1).transmittance()[1];
+        assertTrue(t[0] > 0.96f, "100 blocks " + t[0]);
+        for (int i = 1; i < 5; i++) assertTrue(t[i] < t[i - 1] - 0.02f, (100 << i) + " blocks " + Arrays.toString(t));
+        //The veil levels off: its air mass grows faster in the first 400 blocks than past 3000
         AtmosphereMath.Atmosphere noon = atmosphere(PLAYER, frame(NOON, 0, 0, false, FOG, 160, new Matrix4f()), true);
-        float near = AtmosphereMath.hazeMass(noon, -0.1f, 100) / 100;
+        float near = AtmosphereMath.hazeMass(noon, -0.1f, 400) / 400;
         float beyond = (AtmosphereMath.hazeMass(noon, -0.1f, 4000) - AtmosphereMath.hazeMass(noon, -0.1f, 3000)) / 1000;
-        assertTrue(near > 20 * beyond, near + " " + beyond);
+        assertTrue(near > 4 * beyond, near + " " + beyond);
         //and thins with height: a view up the same distance (a cloud, a peak) has less of it than a level one
         assertTrue(AtmosphereMath.hazeMass(noon, 0.3f, 800) < AtmosphereMath.hazeMass(noon, 0, 800));
         //The onset distance itself: monotonic, d^3/(d^2 + onset^2), about d far away

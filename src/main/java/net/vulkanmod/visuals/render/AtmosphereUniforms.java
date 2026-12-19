@@ -129,7 +129,7 @@ public final class AtmosphereUniforms {
      */
     public static final float AIR_MASS_BLOCKS = 3000;
     /** Ground fog density per block at sea level at fog strength 100; full rain multiplies it by 1 + RAIN_FOG. */
-    public static final float FOG_DENSITY = 0.001f, RAIN_FOG = 1.5f;
+    public static final float FOG_DENSITY = 0.00075f, RAIN_FOG = 1.5f;//2026-12-19: was 0.001 (with HAZE_ONSET's gentler haze)
     /**
      * 2026-11-09 (session 1b, the roadmap: "morning valley fog"): in the morning (the sun in the east) the ground fog is MORNING_MIST times
      * thicker on top of its clear density, from dawn (sun height MIST_DAWN) until MIST_SUN_LOW, gone by MIST_SUN_HIGH. The low sun lights it

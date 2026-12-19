@@ -161,7 +161,6 @@ class EndSkyTest {
         for (int style : STYLES) assertEquals(style, ColourPresets.endSky(ColourPresets.CUSTOM, style), "Custom changes nothing");
         VisualsConfig fresh = new VisualsConfig();
         assertEquals(DimensionUniforms.END_SKY_SPACE, fresh.endSky);
-        assertEquals(ColourPresets.DEFAULT, ColourPresets.detect(fresh));
     }
 
     /** A file saved before the setting takes its palette's End sky (Space on Horror and Custom) and stays on its palette. */

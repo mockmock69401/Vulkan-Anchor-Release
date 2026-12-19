@@ -11,6 +11,8 @@ public final class WaterMath {
     // ---- Java only ----
     /** ambient(day) at night and in full rain: the water body's in-scatter is half its daylight share of the surface's light. */
     public static final float WATER_NIGHT_AMBIENT = 0.5f;
+    /** 2026-12-19: ambient(day) by day, was 1: a deep lake was twice as bright as Reimagined's. */
+    public static final float WATER_DAY_AMBIENT = 0.5f;
     /**
      * 2026-10-28: the terrain's WaterAlpha (Uniforms; terrain.fsh
      * scales water's texture opacity by it) is this at the water depth setting's 100% with the visuals on (vanilla's 0.71 -> 0.43).
@@ -108,14 +110,21 @@ public final class WaterMath {
 
     /**
      * The water body's ambient factor for the composite (slot 11 .y), day 0 night .. 1 day (LightingUniforms passes the day factor with
-     * rain): the share of the surface's light the composite gives waterColour. 1 by day, WATER_NIGHT_AMBIENT at night and in full rain.
+     * rain): the share of the surface's light the composite gives waterColour. WATER_DAY_AMBIENT by day, WATER_NIGHT_AMBIENT at night and in full rain.
      */
     public static float ambient(float day) {
         float d = day > 0 ? Math.min(day, 1) : 0;
-        return WATER_NIGHT_AMBIENT + (1 - WATER_NIGHT_AMBIENT) * d;
+        return WATER_NIGHT_AMBIENT + (WATER_DAY_AMBIENT - WATER_NIGHT_AMBIENT) * d;
     }
 
     // ---- water colour ----
+
+    /** 2026-12-19: water.glsl's waterFloorLight: the share of the light that reaches a floor seen through len blocks along a view of dir.y dirY. */
+    public static float[] waterFloorLight(float len, float dirY, float depth) {
+        return waterTransmittance(WATER_FLOOR_DEPTH * Math.max(-dirY, 0) * len * Math.min(depth, 1));
+    }
+
+    public static final float WATER_FLOOR_DEPTH = 2.5f;
 
     public static float[] waterTransmittance(float len) {
         float l = len > 0 ? Math.min(len, WATER_LONGEST) : 0;
