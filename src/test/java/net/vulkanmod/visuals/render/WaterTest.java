@@ -132,7 +132,15 @@ class WaterTest {
         float[] lake = WaterMath.waterTransmittance(3 / (float) Math.sin(Math.toRadians(25)));
         assertTrue(lake[0] > 0.45f && lake[1] > 0.75f && lake[2] > 0.8f, java.util.Arrays.toString(lake));
         //ambient: 1 by day, lower at night and in full rain, monotonic
-        assertEquals(1, WaterMath.ambient(1), 0);
+        assertEquals(WaterMath.WATER_DAY_AMBIENT, WaterMath.ambient(1), 0);
+        //2026-12-19: a floor gets less light the deeper it lies, red least; seen
+        // along the surface, or at water depth 0, all of it; a murky setting takes no more than 100%
+        float[] near = WaterMath.waterFloorLight(2, -0.7f, 1), far = WaterMath.waterFloorLight(10, -0.7f, 1);
+        for (int i = 0; i < 3; i++) assertTrue(far[i] < near[i] && near[i] < 1);
+        assertTrue(far[0] < far[1] && far[1] < far[2]);
+        assertArrayEquals(new float[]{1, 1, 1}, WaterMath.waterFloorLight(10, 0.2f, 1), 0);
+        assertArrayEquals(new float[]{1, 1, 1}, WaterMath.waterFloorLight(10, -0.7f, 0), 0);
+        assertArrayEquals(far, WaterMath.waterFloorLight(10, -0.7f, 2.5f), 0);
         assertEquals(WaterMath.WATER_NIGHT_AMBIENT, WaterMath.ambient(0), 0);
         for (float d = 0; d < 1; d += 0.05f) assertTrue(WaterMath.ambient(d + 0.05f) >= WaterMath.ambient(d));
         assertEquals(WaterMath.WATER_NIGHT_AMBIENT, WaterMath.ambient(Float.NaN), 0);
@@ -812,7 +820,7 @@ class WaterTest {
         Atmosphere a = atmosphere(SUNSET, 0, true);
         float[] sun = a.sun();
         float[] grey = {0.1f, 0.1f, 0.1f};
-        for (float dist : new float[]{20, 100, 300}) {
+        for (float dist : new float[]{150, 300}) {
             float[] open = AtmosphereMath.applyHazeOpen(a, grey, sun, dist, 1, 1), shut = AtmosphereMath.applyHazeOpen(a, grey, sun, dist, 1, 0);
             assertArrayEquals(AtmosphereMath.applyHaze(a, grey, sun, dist, 1), open, 1e-6f, "open: as before");
             assertTrue(lum(open) > lum(shut) + 0.05f, "toward the sun the glow is what shone through, at " + dist);
@@ -1117,7 +1125,7 @@ class WaterTest {
     // ---- the mirror ----
 
     /** Java-only tuning values: not shader consts. */
-    private static final Set<String> JAVA_ONLY = Set.of("WATER_NIGHT_AMBIENT", "WATER_SURFACE_ALPHA", "RAIN_SPEED", "OCTAVES");
+    private static final Set<String> JAVA_ONLY = Set.of("WATER_NIGHT_AMBIENT", "WATER_DAY_AMBIENT", "WATER_SURFACE_ALPHA", "RAIN_SPEED", "OCTAVES");
 
     @Test
     void everyShaderConstantEqualsTheMirrorsField() throws Exception {

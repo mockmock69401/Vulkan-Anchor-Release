@@ -642,6 +642,7 @@ public final class SceneCompositeMath {
                 float[] t = WaterMath.waterTransmittance(kind * water[0]);
                 for (int i = 0; i < 3; i++) lit[i] = mix(lit[i], Math.max(lit[i], lightAll[i] * perLight[i] * RelightMath.WATER_ALBEDO), floorWeight * (1 - t[i]));
             }
+            if (isWater) lit = mul(lit, WaterMath.waterFloorLight(kind, px.dir[1], water[0]));
             if (isWater) lit = WaterMath.waterColour(lit, kind * water[0], mul(scale(mul(mul(lightAll, perLight), ao), water[1]), slots[WATER_TINT]));
         }
         //2026-10-28: light sources glow

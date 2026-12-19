@@ -311,7 +311,7 @@ public final class VisualsSettingsPage {
                 for (String key : ColourPresets.LOOK_KEYS) {
                     for (Option<?> o : allByKey.getOrDefault(key, List.of())) show(o, VisualsOptionLayout.item(key), ColourPresets.look(key, level));
                 }
-                //Session 11: Anime shows the anime clouds; 2026-11-16: Realistic and Cinematic the realistic ones, Default and Horror leave them
+                //Session 11: Anime shows the anime clouds; since 2026-12-20 Default and Horror the realistic ones
                 Option<?> clouds = byKey.get(ColourPresets.CLOUD_KEY);
                 Option<?> performance = byKey.get(VisualsOptionLayout.PRESET);
                 if (clouds != null) {

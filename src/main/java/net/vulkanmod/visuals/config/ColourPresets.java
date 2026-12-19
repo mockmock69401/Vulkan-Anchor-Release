@@ -121,6 +121,15 @@ public final class ColourPresets {
      */
     private static final int[][] LOOK = {
             {35, 94, 35, 50, 100, 100, 100, 0, 100, 100, 50, 100},
+            {35, 105, 30, 57, 102, 100, 105, 25, 100, 100, 50, 100},
+            {40, 65, 60, 12, 85, 100, 130, 25, 70, 0, 110, 250},
+    };
+    /**
+     * The rows revisions 27 to 31 saved: Anime's exposure was 110 and its tone strength 70, which drew sunlit sand as flat white
+     * (2026-12-19).
+     */
+    static final int[][] LOOK_BEFORE_32 = {
+            {35, 94, 35, 50, 100, 100, 100, 0, 100, 100, 50, 100},
             {35, 105, 30, 57, 110, 70, 105, 25, 100, 100, 50, 100},
             {40, 65, 60, 12, 85, 100, 130, 25, 70, 0, 110, 250},
     };
@@ -186,17 +195,19 @@ public final class ColourPresets {
     /**
      * The cloud style palette level picks, or ANY_CLOUDS. 2026-11-23: ANIME picked the realistic clouds until the anime clouds were reworked (STYLE_ANIME from revision 10 to 26).
      * 2026-11-24, the anime clouds now watercolour: ANIME picks STYLE_ANIME again (revision 29).
+     * 2026-12-20:
+     * DEFAULT, which left the style as it was, picks the realistic clouds as HORROR does (revision 32).
      */
     public static int clouds(int level) {
         return switch (level) {
             case ANIME -> CloudMath.STYLE_ANIME;
             //2026-11-24: Horror picks the realistic clouds (revision 30)
-            case HORROR -> CloudMath.STYLE_REALISTIC;
+            case DEFAULT, HORROR -> CloudMath.STYLE_REALISTIC;
             default -> ANY_CLOUDS;
         };
     }
 
-    /** The cloud style choosing palette level leaves, from the current style (clouds; DEFAULT and CUSTOM keep it). */
+    /** The cloud style choosing palette level leaves, from the current style (clouds; CUSTOM keeps it). */
     public static int cloudStyle(int level, int style) {
         int own = clouds(level);
         return own == ANY_CLOUDS ? style : own;
@@ -286,7 +297,7 @@ public final class ColourPresets {
     /**
      * The palette the colours and look settings are all on (the first, so DEFAULT before the others), or CUSTOM. looks gives a look
      * setting's value by key, and the cloud style's (CLOUD_KEY) and aurora mode's (AURORA_KEY): ANIME also needs the anime clouds,
-     * REALISTIC and CINEMATIC the realistic ones (clouds), HORROR the auroras off; and the star type's (STAR_KEY): ANIME also needs the
+     * DEFAULT and HORROR the realistic ones (clouds), HORROR the auroras off; and the star type's (STAR_KEY): ANIME also needs the
      * anime stars (stars).
      */
     public static int detect(ToIntFunction<Colour> colours, ToIntFunction<String> looks) {

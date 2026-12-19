@@ -29,7 +29,7 @@ class VisualsConfigTest {
              "taa": true, "dhLods": true, "dhShadows": true, "preset": 5, "colourSunset": 16724838, "pbr": false, "pbrNormalStrength": 150,
              "pbrReflections": true, "pbrParallax": true, "colourSunlight": 16744512, "colourShadeLight": 8438015, "cloudStyle": 2, "sunSize": 70, "moonSize": 150, "snowType": 1, "snowSize": 150, "snowAmount": 60,
              "rainType": 2, "rainSize": 80, "rainAmount": 140, "starCount": 250, "starSize": 60, "starBrightness": 180, "starType": 1,
-             "particleSmokeType": 1, "particleSmokeSize": 150, "particleFlamesAmount": 50, "particleMagicBrightness": 160, "colourParticleDrips": 4227327, "halfResEffects": true, "softShadows": 60, "wetGround": 40, "stormWeather": 150, "footprints": 60, "revision": 31}
+             "particleSmokeType": 1, "particleSmokeSize": 150, "particleFlamesAmount": 50, "particleMagicBrightness": 160, "colourParticleDrips": 4227327, "halfResEffects": true, "softShadows": 60, "wetGround": 40, "stormWeather": 150, "footprints": 60, "revision": 32}
             """;
 
     private static List<Field> settingFields() {
@@ -160,6 +160,8 @@ class VisualsConfigTest {
         //session 4: a file without the preset field is Custom (VisualsPresetsTest)
         assertEquals(VisualsPresets.CUSTOM, p.preset);
         p.preset = defaults.preset;
+        //2026-12-20: an older file on Lighthouse takes its realistic clouds
+        defaults.cloudStyle = ColourPresets.clouds(ColourPresets.DEFAULT);
         assertSameValues(defaults, p);
 
         Path junk = dir.resolve("junk.json");
@@ -203,6 +205,7 @@ class VisualsConfigTest {
         c.antiAliasing = 4;
         //session 4: far clouds and anti-aliasing are preset settings, so these values are Custom (a High left in the file reads back Custom)
         c.preset = VisualsPresets.CUSTOM;
+        c.cloudStyle = ColourPresets.clouds(ColourPresets.DEFAULT);//on Lighthouse
         c.lightDebug = 3;
         Path file = dir.resolve("sub/dir/c.json");
         c.write(file);

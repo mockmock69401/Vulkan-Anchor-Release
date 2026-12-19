@@ -56,13 +56,13 @@ public final class AtmosphereMath {
      * The haze's optical depths use d^3 / (d^2 + HAZE_ONSET^2) for a view distance d: gentle right by the camera, unchanged far away.
      * 2026-11-09 (session 1b): 400 kept everything within 150 blocks clear; 32 starts the haze a few blocks out.
      */
-    public static final float HAZE_ONSET = 32.0f;
+    public static final float HAZE_ONSET = 96.0f;
     /**
      * 2026-11-09 (session 1b): the aerial veil (atmosphere.glsl hazeMass). Near the camera the aerial haze's air mass builds VEIL_GAIN times
      * faster than ambient.w, leveling off at VEIL_GAIN x VEIL_RANGE blocks' worth after a few VEIL_RANGE blocks of air weighted by
      * exp(-height / VEIL_HEIGHT) above sea level.
      */
-    public static final float VEIL_GAIN = 35.0f, VEIL_RANGE = 300.0f, VEIL_HEIGHT = 200.0f;
+    public static final float VEIL_GAIN = 10.0f, VEIL_RANGE = 1050.0f, VEIL_HEIGHT = 200.0f;
     /** Rain's overcast tint (luminance 1). */
     public static final float OVERCAST_RED = 0.96f, OVERCAST_GREEN = 1.0f, OVERCAST_BLUE = 1.08f;
     /** 2026-11-22: the sky below the horizon (atmosphere.glsl skyBelow): how fast the haze dims and greys downward, and its glow. */

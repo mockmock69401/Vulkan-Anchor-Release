@@ -12,7 +12,7 @@
 //     pixel) is exactly what the composite's lighting turns a white texel at this pixel into: its sky-lit part (sky light through the
 //     sky light curve, with the day/night and weather brightness the composite already applies) times W5's sun factor and the light
 //     colour, plus its block light (held light and per-pixel light included). slot11.x is the water depth setting (0 gives the pixel
-//     back unchanged), slot11.y WaterMath.ambient(day) (1 by day, 0.5 at night and in full rain). Night and rain dimming are already
+//     back unchanged), slot11.y WaterMath.ambient(day) (0.5; by day 1 until 2026-12-19). Night and rain dimming are already
 //     in light; slot11.y halves the body's share again ON PURPOSE: the water body is lit mostly by direct sun scattered under the
 //     surface, which moonlight and an overcast sky lack, so deep water darkens more than the land around it.
 //     Ice, glass and slime (lt.z < 0) get no water colour.
@@ -55,6 +55,15 @@ const float WATER_LONGEST = 1024.0;
 vec3 waterTransmittance(float len) {
     float l = len > 0.0 ? min(len, WATER_LONGEST) : 0.0;
     return exp(-vec3(WATER_EXTINCTION_RED, WATER_EXTINCTION_GREEN, WATER_EXTINCTION_BLUE)*l);
+}
+
+//2026-12-19: the share of the
+// light that reaches a floor seen through len blocks of water along a view of dir.y dirY: the sun's way down through the water's depth
+// there, WATER_FLOOR_DEPTH times it (the sun slants, and the sky's light comes from every side), at most at the water depth setting's 100%
+// (depth; a murky 250% already hides the floor along the view)
+const float WATER_FLOOR_DEPTH = 2.5;
+vec3 waterFloorLight(float len, float dirY, float depth) {
+    return waterTransmittance(WATER_FLOOR_DEPTH*max(-dirY, 0.0)*len*min(depth, 1.0));
 }
 
 //behind (scene units) seen through len blocks of water lit by light (rgb, scene units: what a white surface there would get)
