@@ -60,7 +60,7 @@ class RealisticCloudTest {
         assertArrayEquals(new int[]{CloudMath.REAL_SAMPLES_MEDIUM, CloudMath.REAL_LIGHT_MEDIUM, 3}, CloudMath.quality(2));
         assertArrayEquals(new int[]{CloudMath.REAL_SAMPLES_HIGH, CloudMath.REAL_LIGHT_HIGH, 3}, CloudMath.quality(3));
         String reflection = ShaderFiles.read("post/reflection.comp");
-        assertTrue(reflection.contains("realMarch(origin, dir, HAZE_MAX_DISTANCE, cloudLightDir.xyz, jitter, REAL_REFLECT_SAMPLES, 0, 1)"));
+        assertTrue(reflection.contains("realMarch(origin, dir, HAZE_MAX_DISTANCE, cloudLightDir.xyz, jitter, fine ? -SKY_MAP_SAMPLES : REAL_REFLECT_SAMPLES, 0, 1)"));
         assertTrue(ShaderFiles.read("post/scene_copy.comp").contains("farCloudMarch(dir*near, dir, maxDist - near, cloudLightDir.xyz, interleavedGradientNoise(vec2(p)))"));
     }
 

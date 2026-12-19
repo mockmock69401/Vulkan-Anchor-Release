@@ -37,6 +37,16 @@ int lightByte(ivec3 b) {
     return int((lightData[index >> 2u] >> ((index & 3u)*8u)) & 0xFFu);
 }
 
+//2026-12-19: the open sky above a chunk: the height (block y) from which every block of the chunk at section.xz is at sky 15, from the table
+// behind the sections' keys (LightVolumeMath.Layout.openWord); LIGHT_OPEN_UNKNOWN where some section of it is not in the volume
+const int LIGHT_OPEN_UNKNOWN = 0x7FFFFFFF;
+int lightOpenAbove(ivec2 chunk) {
+    ivec3 n = ivec3(lightSize.xyz);
+    uint word = lightReady[n.x*n.y*n.z + lightMod(chunk.x, n.x) + n.x*lightMod(chunk.y, n.z)];
+    uint place = 0x80000000u | (uint(chunk.x & 0x3FF) << 12) | (uint(chunk.y & 0x1FF) << 22);
+    return (word & 0xFFFFF000u) == place ? int(word & 0xFFFu) + int(lightSize.w)*16 : LIGHT_OPEN_UNKNOWN;
+}
+
 //Gate G7l: sky and block light of the face at rel (blocks from the camera block's corner) with world normal n: the layer of
 // cells half a block in front of it along n's dominant axis, bilinear across the layer. Vanilla lights a face by the air in
 // front of it; mixing in the block itself (water's own light is a level lower, 1.75x in linear light) made far water flicker

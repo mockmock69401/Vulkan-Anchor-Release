@@ -578,7 +578,9 @@ vec4 realMarch(vec3 origin, vec3 dir, float maxDist, vec3 lightDir, float jitter
     vec2 span = realInterval(origin, dir, maxDist);
     if (span.y > span.x) {
         float len = span.y - span.x;
-        int n = int(clamp(ceil(len/REAL_STEP), float(REAL_SAMPLES_MIN), float(max(samples, REAL_SAMPLES_MIN))));
+        //2026-12-19: samples below 0: that many, whatever the span (the reflected sky map: a count that changes from row to row moves every
+        // sample, and without a jitter the clouds' edges were cut in steps)
+        int n = samples < 0 ? -samples : int(clamp(ceil(len/REAL_STEP), float(REAL_SAMPLES_MIN), float(max(samples, REAL_SAMPLES_MIN))));
         float dt = len/float(n);
         for (int i = 0; i < REAL_SAMPLES_HIGH; i++) {
             if (i >= n || trans < 0.01) {
@@ -964,7 +966,8 @@ vec4 animeMarch(vec3 origin, vec3 dir, float maxDist, vec3 lightDir, float jitte
     float len = max(span.y - span.x, 0.0);
     //The size scales the step, the soft lengths and the fade's shrink, and the density over it: the same samples and look at every size
     float k = animeScale();
-    int n = len > 0.0 ? int(clamp(ceil(len/(ANIME_STEP*k)), float(min(samples, ANIME_SAMPLES_MIN)), float(samples))) : 0;
+    //2026-12-19: samples below 0: that many, whatever the span (realMarch)
+    int n = len > 0.0 ? (samples < 0 ? -samples : int(clamp(ceil(len/(ANIME_STEP*k)), float(min(samples, ANIME_SAMPLES_MIN)), float(samples)))) : 0;
     float dt = len/float(max(n, 1));
     float trans = 1.0;
     float tsum = 0.0;

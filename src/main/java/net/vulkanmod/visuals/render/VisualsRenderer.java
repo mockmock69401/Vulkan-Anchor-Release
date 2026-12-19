@@ -687,7 +687,8 @@ public final class VisualsRenderer {
             this.climate = Float.isFinite(dt) ? CelestialUniforms.follow(this.climate, target, Math.min(dt, 1)) : target;
             boolean taa = settings.taa() && this.post.taaAvailable();
             return CelestialUniforms.compute(settings, sky, SunMath.sunDirection(frame.timeOfDay()).y, frame.rain(), frame.thunder(), this.climate,
-                    level.getMoonPhase(), this.flowSeconds, this.frameId, taa).withVanillaMoonMask(MoonArt.mask());
+                    level.getMoonPhase(), this.flowSeconds, this.frameId, taa).withVanillaMoonMask(MoonArt.mask())
+                    .withArt(settings.celestialShape() != CelestialUniforms.SHAPE_ROUND && this.post.skyArt(SkyArt.pixels(), SkyArt.version()));
         } catch (RuntimeException e) {
             return CelestialUniforms.off();
         }
@@ -1160,6 +1161,7 @@ public final class VisualsRenderer {
                 this.post.colourAfterTranslucent(colourAfter);
                 //2026-12-04: the depth right after the opaque terrain, for the Anime Nether lava's shore (0: none this frame)
                 this.post.terrainDepth(this.depthCapture != null ? this.depthCapture.terrain(serial, main.width(), main.height()) : 0);
+                this.post.drawnDepth(mainDepth, sceneDepth != mainDepth ? this.depthCapture.overlayGroups() : null);
                 if (entityCascade != null) this.entityShadows.draw(cmd, entityCascade, EntityShadowCapture.data(), EntityShadowCapture.vertexCount(serial));
                 this.post.compute(cmd, VkContext.mainColourView(main), depths,
                         new VkPostProcess.LightInputs(lightVolume == null ? null : lightVolume.data(), lightVolume == null ? null : lightVolume.ready(), lightmap,

@@ -111,9 +111,9 @@ public final class PackPrograms {
     }
 
     private static final java.util.regex.Pattern FORMAT_PRAGMA = java.util.regex.Pattern.compile("#pragma\\s*hz_format\\s*(\\w+?)Format\\s*(\\w+)");
-    private static final java.util.regex.Pattern CONST_PRAGMA = java.util.regex.Pattern.compile("(?m)^\\s*#pragma\\s*hz_const\\s*(\\w+?)\\s*=\\s*(.+?)\\s*$");
+    private static final java.util.regex.Pattern CONST_PRAGMA = java.util.regex.Pattern.compile("(?m)^[ \\t]*+#pragma\\s*hz_const\\s*(\\w+?)\\s*=\\s*(.+?)\\s*$");
     private static final java.util.regex.Pattern CONST = java.util.regex.Pattern.compile(
-            "(?m)^\\s*const\\s+(?:bool|int|float|vec2|vec3|vec4|ivec2|ivec3)\\s+(\\w+)\\s*=\\s*([^;]+);");
+            "(?m)^[ \\t]*+const\\s+(?:bool|int|float|vec2|vec3|vec4|ivec2|ivec3)\\s+(\\w+)\\s*=\\s*([^;]+);");
 
     /** A translated program and the settings its stage files carry: buffer formats and the configuration constants (spec 1.7). */
     public record Translated(PackGlslTranslator.Program program, Map<String, String> settings) {

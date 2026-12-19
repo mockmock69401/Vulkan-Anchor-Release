@@ -168,15 +168,17 @@ public final class PackGlslTranslator {
         out = out.replaceAll("\\bsampler\\b", "hz_sampler");
         // 2026-12-08: an extension makes some of them keywords earlier (Complementary's version 120 shadow program stores its voxels
         // through a writeonly uimage3D under GL_ARB_shader_image_load_store)
-        boolean imageLoadStore = Pattern.compile("(?m)^\\s*#\\s*extension\\s+GL_ARB_shader_image_load_store\\b").matcher(out).find();
-        boolean storageBuffers = Pattern.compile("(?m)^\\s*#\\s*extension\\s+GL_ARB_shader_storage_buffer_object\\b").matcher(out).find();
+        boolean imageLoadStore = Pattern.compile("(?m)^[ \\t]*#[ \\t]*extension[ \\t]+GL_ARB_shader_image_load_store\\b").matcher(out).find();
+        boolean storageBuffers = Pattern.compile("(?m)^[ \\t]*#[ \\t]*extension[ \\t]+GL_ARB_shader_storage_buffer_object\\b").matcher(out).find();
         for (String[] k : LATER_KEYWORDS) {
             if (imageLoadStore && k[1].equals("420") || storageBuffers && k[0].equals("buffer")) continue;
             if (version < Integer.parseInt(k[1])) out = out.replaceAll("\\b" + k[0] + "\\b", "hz_" + k[0]);
         }
-        // A function the pack defines under the name of a built-in its version did not have yet.
+        // A function the pack defines under the name of a built-in its version did not have yet. 2026-12-19: looked for only where the
+        // name occurs, from the line it stands on: "^\\s*" ran over line ends too, so each of a preprocessed stage's tens of thousands
+        // of blank lines was read again from every blank line before it, 35 times over (Complementary: 70 s of a 72 s translation)
         for (String[] f : LATER_BUILTINS) {
-            if (version < Integer.parseInt(f[1]) && Pattern.compile("(?m)^\\s*\\w+\\s+" + f[0] + "\\s*\\(").matcher(out).find()) {
+            if (version < Integer.parseInt(f[1]) && out.contains(f[0]) && Pattern.compile("(?m)^[ \\t]*+\\w++\\s+" + f[0] + "\\s*\\(").matcher(out).find()) {
                 out = out.replaceAll("\\b" + f[0] + "\\b", "hz_fn_" + f[0]);
             }
         }

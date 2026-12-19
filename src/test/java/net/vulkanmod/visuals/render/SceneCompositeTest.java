@@ -240,6 +240,7 @@ class SceneCompositeTest {
         expected.put("COPY_GALAXY_MAP", VulkanShaderMeta.Kind.SAMPLER);//2026-11-13 (session 19, the End galaxy's map)
         expected.put("COPY_FOOTPRINTS", VulkanShaderMeta.Kind.SAMPLER);//2026-11-15 (session 25, the footprints' map)
         expected.put("COPY_WET_CLIMATE", VulkanShaderMeta.Kind.SAMPLER);//2026-11-16 (where the rain falls on the ground)
+        expected.put("COPY_DRAWN_DEPTH", VulkanShaderMeta.Kind.SAMPLER);//2026-12-19 (a mod's overlay looked through)
         expected.put("COPY_TERRAIN_DEPTH", VulkanShaderMeta.Kind.SAMPLER);//2026-12-04 (the terrain's own depth, the Nether lava's shore)
         Set<String> want = new TreeSet<>();
         for (Map.Entry<String, VulkanShaderMeta.Kind> e : expected.entrySet()) {
@@ -254,7 +255,7 @@ class SceneCompositeTest {
             have.add(b.binding() + ":" + b.kind());
         }
         assertEquals(want, have);
-        assertEquals(33, have.size(), "boundary 3.2: bindings 0..12, W10's ambient occlusion at 13, the terrain light at 14, its albedo at 15, the colour after the translucent terrain at 16, the depth before it at 17, the PBR material images at 18, 19 (session 9), the sun open share at 20 (session 14), the particle tiles at 21, the half-size clouds and aurora at 22, 23 (session 14 follow-up), the moon's face at 24 (session 15), the heat haze's offsets at 25, the End galaxy's map at 26 (session 19), the footprints' map at 27 (session 25), the rain map at 28 (2026-11-16), the half-size clouds' history at 29, the aurora's footprint map at 30 (2026-11-25), the painted clouds' atlas at 31 (2026-11-28), the terrain's own depth at 32 (2026-12-04)");
+        assertEquals(34, have.size(), "boundary 3.2: bindings 0..12, W10's ambient occlusion at 13, the terrain light at 14, its albedo at 15, the colour after the translucent terrain at 16, the depth before it at 17, the PBR material images at 18, 19 (session 9), the sun open share at 20 (session 14), the particle tiles at 21, the half-size clouds and aurora at 22, 23 (session 14 follow-up), the moon's face at 24 (session 15), the heat haze's offsets at 25, the End galaxy's map at 26 (session 19), the footprints' map at 27 (session 25), the rain map at 28 (2026-11-16), the half-size clouds' history at 29, the aurora's footprint map at 30 (2026-11-25), the painted clouds' atlas at 31 (2026-11-28), the terrain's own depth at 32 (2026-12-04), the main depth as drawn at 33 (2026-12-19)");
         //Every slot 0..34 with the type its writer uses: the three matrices, then vec4
         for (int loc = 0; loc <= 34; loc++) assertEquals(loc <= 2 ? "mat4" : "vec4", member(loc).type(), "location " + loc);
         //The clean writers and W4 fill every slot but the held light's (HeldLightSystem needs a device buffer: its slot is checked by value)
@@ -1746,7 +1747,7 @@ class SceneCompositeTest {
         // its tile flagged
         assertFalse(body.contains("barrier()") || body.contains("tileShown"), "the composite keeps no tile");
         assertTrue(c.contains("own = albedo*lightmapDisplay(t.y, t.x);"));
-        assertTrue(body.contains("if (overdrawn && translucentParticle(p, colour.rgb, behind, own, cover)) {"));
+        assertTrue(body.contains("} else if (overdrawn && translucentParticle(p, colour.rgb, behind, own, cover)) {"));
         int own = body.indexOf("colour = vec4(own, 1.0);"), flag = body.indexOf("particleTile[gl_WorkGroupID.y*gl_NumWorkGroups.x + gl_WorkGroupID.x] = 1u;");
         //2026-11-24: the End's light pillar is added to the composite before it is stored
         int composite = body.indexOf("vec4 composite = compositeAt(p, size, colour, overdrawn);");
@@ -1764,7 +1765,7 @@ class SceneCompositeTest {
         assertFalse(particles.substring(particles.indexOf("ivec2 p =", pmain), barrier).contains("return"), "no return before the barrier after the tile's");
         assertTrue(particles.contains("shared vec4 tileShown[COMPOSITE_TILE];") && c.contains("layout(local_size_x = 8, local_size_y = 8) in;")
                 && c.contains("const uint COMPOSITE_TILE = 64u;"));
-        assertTrue(particles.contains("if (!(overdrawn && translucentParticle(p, colour.rgb, behind, own, cover))) {"));
+        assertTrue(particles.contains("if (overlay || !(overdrawn && translucentParticle(p, colour.rgb, behind, own, cover))) {"));
         assertTrue(particles.contains("result = imageLoad(sceneOut, p);"));
         assertTrue(particles.contains("tileShown[here] = vec4(result.rgb, inside && !overdrawn ? 1.0 : 0.0);"));
         assertTrue(particles.contains("if (!inside || !(cover < PARTICLE_COVER_OPAQUE)) {"));

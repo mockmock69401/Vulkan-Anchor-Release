@@ -24,8 +24,12 @@ public final class ReflectSkyMap {
      * before read, and their neighbours.
      */
     public static final int BINDING_TILES = 17, TILE = 8;
-    /** Azimuth columns over the window and elevation rows (0..90 degrees as the row's square); the image is two of these side by side. */
-    public static final int COLUMNS = 1536, ROWS = 384;
+    /**
+     * Azimuth columns over the window and elevation rows (0..90 degrees as the row's square); the image is two of these side by side.
+     * 2026-12-19: 384 rows made one up to 9 pixels tall at 2560x1440, and the
+     * clouds' edges stepped from row to row; 2048 x 1024 looked the same as this and took 0.5 ms more
+     */
+    public static final int COLUMNS = 1536, ROWS = 768;
     /** Radians added on each side of the view's azimuths (the ripples and wakes turn a ray off its mirror direction). */
     public static final float MARGIN = 0.35f;
     /** A view direction this close to straight down (its horizontal part below this) mirrors every azimuth: the map goes all around. */
