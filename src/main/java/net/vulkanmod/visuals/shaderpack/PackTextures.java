@@ -120,13 +120,8 @@ final class PackTextures {
 
     /** An image file as RGBA8, row 0 GL's bottom row. */
     static Texture png(String stage, String sampler, byte[] bytes, boolean linear, boolean clamp) {
-        java.awt.image.BufferedImage image;
-        try {
-            image = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
-        } catch (java.io.IOException | RuntimeException e) {
-            image = null;
-        }
-        if (image == null) throw new IllegalArgumentException("not an image");
+        java.awt.image.BufferedImage image = decode(bytes);
+        if (image == null) throw new IllegalArgumentException("not an image, or one too large to read");
         int w = image.getWidth(), h = image.getHeight();
         byte[] texels = new byte[w * h * 4];
         for (int y = 0; y < h; y++) {
@@ -140,6 +135,38 @@ final class PackTextures {
             }
         }
         return new Texture(stage, sampler, false, VK_FORMAT_R8G8B8A8_UNORM, w, h, 1, texels, linear, clamp, false);
+    }
+
+    /**
+     * The image in bytes, or null when it is none that can be read. 2026-12-19 (audit): its size is read before its pixels; one whose
+     * RGBA8 texels do not fit an array is refused instead of decoded.
+     */
+    private static java.awt.image.BufferedImage decode(byte[] bytes) {
+        try (var in = new javax.imageio.stream.MemoryCacheImageInputStream(new java.io.ByteArrayInputStream(bytes))) {
+            var readers = javax.imageio.ImageIO.getImageReaders(in);
+            if (!readers.hasNext()) return null;
+            javax.imageio.ImageReader reader = readers.next();
+            try {
+                reader.setInput(in, true, true);
+                if (tooLarge(reader.getWidth(0), reader.getHeight(0))) return null;
+                return reader.read(0);
+            } finally {
+                reader.dispose();
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Whether an RGBA8 image of this size has more bytes than an array holds. */
+    static boolean tooLarge(int width, int height) {
+        return (long) width * height * 4 > Integer.MAX_VALUE;
+    }
+
+    /** Whether a device whose images are at most max2D (and 3D ones max3D) texels a side can hold t. */
+    static boolean fits(Texture t, int max2D, int max3D) {
+        int max = t.is3D() ? max3D : max2D;
+        return t.atlas() || t.width() <= max && t.height() <= max && t.depth() <= max;
     }
 
     /** The component encodings a texel may hold. */
@@ -229,16 +256,23 @@ final class PackTextures {
         };
         boolean swap = pixelFormat.startsWith("BGR");
         Kind from = source(words[4 + dims]);
-        long texelCount = (long) size[0] * size[1] * size[2];
-        long need = texelCount * channels * from.bytes;
+        // 2026-12-19 (audit): checked products. Three sizes of 2^22, 2^21 and 2^21 wrapped to no texels at all and passed
+        long texelCount, need, targetBytes;
+        try {
+            texelCount = Math.multiplyExact((long) size[0] * size[1], (long) size[2]);
+            need = Math.multiplyExact(texelCount, (long) channels * from.bytes);
+            targetBytes = Math.multiplyExact(texelCount, (long) target.channels * target.kind.bytes);
+        } catch (ArithmeticException overflow) {
+            throw new IllegalArgumentException("too large");
+        }
         if (data.length < need) throw new IllegalArgumentException(words[0] + " holds " + data.length + " bytes, " + need + " needed");
-        if (texelCount * target.channels * target.kind.bytes > Integer.MAX_VALUE) throw new IllegalArgumentException("too large");
+        if (targetBytes > Integer.MAX_VALUE) throw new IllegalArgumentException("too large");
 
         byte[] out;
         if (from == target.kind && channels == target.channels && !swap) {
             out = java.util.Arrays.copyOf(data, (int) need);
         } else {
-            out = new byte[(int) (texelCount * target.channels * target.kind.bytes)];
+            out = new byte[(int) targetBytes];
             ByteBuffer in = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
             ByteBuffer o = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);
             int[] order = swap ? new int[]{2, 1, 0, 3} : new int[]{0, 1, 2, 3};

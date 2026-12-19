@@ -29,6 +29,8 @@ import java.util.zip.ZipFile;
 public final class IncompatibleModDisabler {
     private static final Logger LOGGER = LogManager.getLogger("VulkanMod");
     private static final String MOD_ID_LIST = "/assets/vulkanmod/compat/incompatible_mod_ids.txt";
+    /** 2026-12-19: more ids for a loader on which a mod's build conflicts, by Loader.NAME. */
+    private static final String LOADER_MOD_ID_LIST = "/assets/vulkanmod/compat/incompatible_mod_ids_%s.txt";
     static final String KEEP_FILE = "vulkanmod_keep_mods.txt";
     private static final String DISABLED_SUFFIX = ".disabled";
 
@@ -82,7 +84,7 @@ public final class IncompatibleModDisabler {
         try {
             if (!Loader.isClient() || !Loader.earlyModListReady()) return;
 
-            Set<String> incompatible = lowerCase(CompatMods.loadLines(MOD_ID_LIST));
+            Set<String> incompatible = shippedIds(Loader.NAME);
             incompatible.removeAll(readKeepList(Loader.configDir().resolve(KEEP_FILE)));
             Path modsDir = Loader.modsDir();
             outcome = disable(installedJars(), incompatible, new NestedJarIndex(modsDir)::outerJar);
@@ -103,6 +105,13 @@ public final class IncompatibleModDisabler {
         if (outcome.turnedOff()) {
             System.exit(0);
         }
+    }
+
+    /** The ids turned off on this loader: the shared list and the loader's own, when there is one. */
+    static Set<String> shippedIds(String loader) {
+        Set<String> ids = new HashSet<>(lowerCase(CompatMods.loadLines(MOD_ID_LIST)));
+        ids.addAll(lowerCase(CompatMods.loadLines(LOADER_MOD_ID_LIST.formatted(loader))));
+        return ids;
     }
 
     static Outcome disable(List<ModJar> jars, Set<String> incompatible) {

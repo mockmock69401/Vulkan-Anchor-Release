@@ -237,6 +237,25 @@ class IncompatibleModDisablerTest {
         assertTrue(Files.exists(mods.resolve("iris.jar.disabled")));
     }
 
+    // PowerShell takes the curly single quotes for quotes too: they neither break the script nor end the name
+    @Test
+    void theExitHelpersScriptTakesCurlyQuotesInNames() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.io.File.separatorChar == '\\', "the helper is PowerShell");
+        Path pack = Files.createDirectories(mods.resolve("Rin\u2019s \u2018best\u201a \u201bPack"));
+        Path plain = Files.writeString(pack.resolve("sodium.jar"), "jar");
+        Path hostile = Files.writeString(pack.resolve("x\u2019)){};New-Item ran.txt;foreach($f in @(\u2019.jar"), "jar");
+        Process ended = new ProcessBuilder("cmd.exe", "/c", "exit").start();
+        ended.waitFor();
+        String script = RenameAtExit.script(ended.pid(), List.of(plain, hostile));
+        Process p = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand",
+                java.util.Base64.getEncoder().encodeToString(script.getBytes(java.nio.charset.StandardCharsets.UTF_16LE)))
+                .directory(pack.toFile()).inheritIO().start();
+        assertEquals(0, p.waitFor());
+        assertTrue(Files.exists(pack.resolve("sodium.jar.disabled")));
+        assertTrue(Files.exists(pack.resolve(hostile.getFileName() + ".disabled")));
+        assertFalse(Files.exists(pack.resolve("ran.txt")));
+    }
+
     @Test
     void theKeepListIgnoresCommentsBlanksAndCase() throws IOException {
         Path keep = Files.writeString(mods.resolve(IncompatibleModDisabler.KEEP_FILE), "# mine\n\n  Flerovium \n");
@@ -254,6 +273,14 @@ class IncompatibleModDisablerTest {
             assertTrue(message.contains("a.jar") && message.contains("b.jar") && message.contains("c.jar") && message.contains("d.jar"), message);
             assertTrue(message.contains(IncompatibleModDisabler.KEEP_FILE), message);
         }
+    }
+
+    // ImmediatelyFast's Forge build runs with this one; its Fabric build does not
+    @Test
+    void immediatelyFastIsTurnedOffOnFabricOnly() {
+        assertTrue(IncompatibleModDisabler.shippedIds("fabric").containsAll(List.of("immediatelyfast", "sodium", "indium")));
+        assertFalse(IncompatibleModDisabler.shippedIds("forge").contains("immediatelyfast"));
+        assertTrue(IncompatibleModDisabler.shippedIds("forge").contains("embeddium"));
     }
 
     @Test

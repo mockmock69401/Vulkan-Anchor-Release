@@ -161,4 +161,37 @@ class PackTexturesTest {
         assertTrue(PackPost.sampledType("isampler2D"));
         assertFalse(PackPost.sampledType("image2D"));
     }
+
+    // 2026-12-19 (audit): 2^22 x 2^21 x 2^21 texels wrapped to 0 and passed as a one-byte file
+    @Test
+    void sizesWhoseProductOverflowsAreRefused() {
+        for (String size : new String[]{"4194304 2097152 2097152", "2147483647 2147483647 2147483647", "2048 2048 2048"}) {
+            IllegalArgumentException e = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () ->
+                    PackTextures.raw("s", "c", new byte[1], ("a.dat TEXTURE_3D RGBA8 " + size + " RGBA UNSIGNED_BYTE").split(" "), true, true));
+            assertTrue(e.getMessage().contains("large") || e.getMessage().contains("needed"), e.getMessage());
+        }
+    }
+
+    @Test
+    void aTexturePastTheDevicesLimitDoesNotFit() {
+        PackTextures.Texture wide = PackTextures.raw("s", "c", new byte[5000], "a.dat TEXTURE_2D R8 5000 1 RED UNSIGNED_BYTE".split(" "), true, true);
+        assertTrue(PackTextures.fits(wide, 5000, 1));
+        assertFalse(PackTextures.fits(wide, 4999, 16384));
+        PackTextures.Texture deep = PackTextures.raw("s", "c", new byte[3000], "a.dat TEXTURE_3D R8 1 1 3000 RED UNSIGNED_BYTE".split(" "), true, true);
+        assertTrue(PackTextures.fits(deep, 1, 3000));
+        assertFalse(PackTextures.fits(deep, 16384, 2048));
+    }
+
+    @Test
+    void anImageIsReadAndOneTooLargeForAnArrayIsNot() throws Exception {
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(1, 2, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, 0xFF010203);
+        image.setRGB(0, 1, 0x80040506);
+        java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, "png", png);
+        assertArrayEquals(new byte[]{4, 5, 6, (byte) 0x80, 1, 2, 3, (byte) 0xFF}, PackTextures.png("s", "c", png.toByteArray(), false, false).texels());
+        assertTrue(PackTextures.tooLarge(32768, 32768));
+        assertFalse(PackTextures.tooLarge(16384, 16384));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> PackTextures.png("s", "c", new byte[]{1, 2, 3}, false, false));
+    }
 }

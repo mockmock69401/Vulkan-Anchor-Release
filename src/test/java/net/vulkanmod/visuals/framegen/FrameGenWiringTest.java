@@ -68,6 +68,7 @@ class FrameGenWiringTest {
         assertTrue(mixinsJson().contains("\"visuals.GameRendererFrameGenMixin\""));
         boolean beforeClear = false, atReturn = false;
         for (MethodNode m : Bytecode.read(GAME_RENDERER_MIXIN).methods) {
+            if (m.name.equals("visuals$beforeGui")) continue;//no capture: the move before the GUI (FsrGuiMoveTest)
             for (AnnotationNode inject : annotations(m, "Lorg/spongepowered/asm/mixin/injection/Inject;")) {
                 assertEquals(List.of("renderLevel"), value(inject, "method"));
                 @SuppressWarnings("unchecked")

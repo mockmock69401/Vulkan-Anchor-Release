@@ -110,6 +110,7 @@ final class PackStorage {
                     } else {
                         int depth = v.length > at + 2 ? Integer.parseInt(v[at + 2]) : 0;
                         image = new Image(name, v[0], format, clear, false, 1, 1, Integer.parseInt(v[at]), Integer.parseInt(v[at + 1]), depth);
+                        if (image.width < 1 || image.height < 1 || depth < 0) throw new IllegalArgumentException("a size below 1");
                     }
                     s.images.put(name, image);
                     if (!v[0].equalsIgnoreCase("none")) s.samplers.put(v[0], image);

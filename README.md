@@ -61,6 +61,8 @@ Tested on CurseForge with the versions below. Vulkan Anchor disables these mods 
 |---|---|
 | Prominence II: Hasturian Era (v4.1.12) | `sodium`, `sodium-extra`, `reeses-sodium-options`, `indium`, `iris`, `IrisSearch`, `sodiumextras`, `sodiumoptionsapi`, `colorwheel`, `immersivelanterns`, `ModernUI` |
 
+- **ImmediatelyFast** has to be turned off by hand before the first start (Prominence II ships it): it declares itself
+  incompatible with VulkanMod, so Fabric Loader stops the game with "Incompatible mods found!" before Vulkan Anchor runs.
 - If a mod you add later fails to load, check whether it needs one of the disabled mods.
 
 ## Building

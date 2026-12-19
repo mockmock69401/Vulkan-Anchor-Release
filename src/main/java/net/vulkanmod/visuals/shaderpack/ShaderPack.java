@@ -23,6 +23,12 @@ import java.util.zip.ZipFile;
  * {@code shaders} counts. Every file is read into memory when the pack opens: packs are a few megabytes of text.
  */
 public final class ShaderPack implements Closeable {
+    /**
+     * 2026-12-19 (audit): the most a pack's files may take unpacked. A 1.5 MB zip can unpack to gigabytes, which took the game's whole
+     * heap; the largest of the packs tried (Noble, Arc) are under 20 MB.
+     */
+    static final long MAX_BYTES = 256L << 20;
+
     private final String name;
     private final Map<String, byte[]> files;
 
@@ -32,8 +38,13 @@ public final class ShaderPack implements Closeable {
     }
 
     public static ShaderPack open(Path path) throws IOException {
+        return open(path, MAX_BYTES);
+    }
+
+    /** As open(path), the pack's files taking at most maxBytes unpacked. */
+    static ShaderPack open(Path path, long maxBytes) throws IOException {
         String name = path.getFileName().toString();
-        return Files.isDirectory(path) ? new ShaderPack(name, readFolder(path)) : new ShaderPack(name, readZip(path));
+        return new ShaderPack(name, Files.isDirectory(path) ? readFolder(path, maxBytes) : readZip(path, maxBytes));
     }
 
     /**
@@ -65,19 +76,24 @@ public final class ShaderPack implements Closeable {
         return new ShaderPack(name, bytes);
     }
 
-    private static Map<String, byte[]> readFolder(Path root) throws IOException {
+    private static Map<String, byte[]> readFolder(Path root, long maxBytes) throws IOException {
         Path shaders = root.resolve("shaders");
         if (!Files.isDirectory(shaders)) throw new IOException("no shaders folder in " + root);
         Map<String, byte[]> out = new TreeMap<>();
+        long left = maxBytes;
         try (Stream<Path> walk = Files.walk(shaders)) {
             for (Path p : (Iterable<Path>) walk.filter(Files::isRegularFile)::iterator) {
-                out.put(shaders.relativize(p).toString().replace('\\', '/'), Files.readAllBytes(p));
+                try (var in = Files.newInputStream(p)) {
+                    byte[] bytes = readAtMost(in, left, root);
+                    left -= bytes.length;
+                    out.put(shaders.relativize(p).toString().replace('\\', '/'), bytes);
+                }
             }
         }
         return out;
     }
 
-    private static Map<String, byte[]> readZip(Path zip) throws IOException {
+    private static Map<String, byte[]> readZip(Path zip, long maxBytes) throws IOException {
         try (ZipFile file = openZip(zip)) {
             String prefix = null;
             for (Enumeration<? extends ZipEntry> e = file.entries(); e.hasMoreElements(); ) {
@@ -94,15 +110,25 @@ public final class ShaderPack implements Closeable {
             }
             if (prefix == null) throw new IOException("no shaders folder in " + zip);
             Map<String, byte[]> out = new TreeMap<>();
+            long left = maxBytes;
             for (Enumeration<? extends ZipEntry> e = file.entries(); e.hasMoreElements(); ) {
                 ZipEntry entry = e.nextElement();
                 if (entry.isDirectory() || !entry.getName().startsWith(prefix)) continue;
                 try (var in = file.getInputStream(entry)) {
-                    out.put(entry.getName().substring(prefix.length()), in.readAllBytes());
+                    byte[] bytes = readAtMost(in, left, zip);
+                    left -= bytes.length;
+                    out.put(entry.getName().substring(prefix.length()), bytes);
                 }
             }
             return out;
         }
+    }
+
+    /** All of in, read no further than one byte past left (a zip entry's declared size is not trusted). */
+    static byte[] readAtMost(java.io.InputStream in, long left, Path pack) throws IOException {
+        byte[] bytes = in.readNBytes((int) Math.min(Integer.MAX_VALUE - 8, left + 1));
+        if (bytes.length > left) throw new IOException("the shaders folder of " + pack.getFileName() + " is larger than " + (MAX_BYTES >> 20) + " MB unpacked");
+        return bytes;
     }
 
     /** Packs zipped on Windows often carry names in the system code page rather than UTF-8. */

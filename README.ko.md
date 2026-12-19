@@ -57,6 +57,8 @@ Mod Menu가 있으면 Vulkan Anchor 항목에서 설정을 열 수 있습니다.
 |---|---|
 | Prominence II: Hasturian Era (v4.1.12) | `sodium`, `sodium-extra`, `reeses-sodium-options`, `indium`, `iris`, `IrisSearch`, `sodiumextras`, `sodiumoptionsapi`, `colorwheel`, `immersivelanterns`, `ModernUI` |
 
+- **ImmediatelyFast**는 첫 실행 전에 직접 꺼야 합니다(Prominence II에 들어 있습니다). VulkanMod와 호환되지 않는다고 스스로
+  선언한 모드라, Vulkan Anchor가 실행되기도 전에 Fabric Loader가 "Incompatible mods found!"로 게임을 멈춥니다.
 - 나중에 추가한 모드가 로드되지 않으면, 비활성화된 모드가 필요한 모드인지 확인하세요.
 
 ## 빌드

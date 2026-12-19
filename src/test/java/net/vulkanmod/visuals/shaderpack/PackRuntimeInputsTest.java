@@ -1,6 +1,9 @@
 package net.vulkanmod.visuals.shaderpack;
 
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
@@ -17,6 +20,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What the runtime reads before it touches Vulkan: custom uniforms, pass order and, for a local Complementary, its settings. */
 class PackRuntimeInputsTest {
+    /** PackUniforms makes biome tags, which need the game's registries; another test had started them when all ran in one process. */
+    @BeforeAll
+    static void boot() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
     @Test
     void biomeCategoriesHaveIrisValues() {
         // packs compare biome_category with these numbers' names (Noble: CAT_DESERT, CAT_MESA, CAT_SAVANNA; Arc: CAT_SWAMP)

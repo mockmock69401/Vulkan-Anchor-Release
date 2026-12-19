@@ -42,7 +42,7 @@ final class RenameAtExit {
         s.append("foreach ($f in @(");
         for (int i = 0; i < jars.size(); i++) {
             if (i > 0) s.append(", ");
-            s.append('\'').append(jars.get(i).toAbsolutePath().toString().replace("'", "''")).append('\'');
+            s.append('\'').append(quoted(jars.get(i).toAbsolutePath().toString())).append('\'');
         }
         s.append(")) {\n");
         s.append("  for ($try = 0; $try -lt 20 -and (Test-Path -LiteralPath $f); $try++) {\n");
@@ -52,5 +52,14 @@ final class RenameAtExit {
         s.append("  }\n");
         s.append("}\n");
         return s.toString();
+    }
+
+    /**
+     * Text for inside a single-quoted PowerShell string. 2026-12-19 (audit): PowerShell ends such a string at the curly single quotes
+     * (U+2018 to U+201B) as well, so a folder named "Rin\u2019s Pack" broke the script and the conflicting mods were never renamed, and the
+     * rest of such a name ran as commands. Each kind is escaped by writing it twice.
+     */
+    static String quoted(String text) {
+        return text.replaceAll("['\\u2018\\u2019\\u201a\\u201b]", "$0$0");
     }
 }

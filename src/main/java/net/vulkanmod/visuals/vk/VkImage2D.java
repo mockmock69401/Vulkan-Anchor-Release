@@ -110,6 +110,11 @@ public final class VkImage2D {
     }
 
     private static VkImage2D allocate(int format, int width, int height, int depth, int levels, int usage, int aspect) {
+        // 2026-12-19 (audit): a shader pack's image.NAME sizes come here as it wrote them, and vkCreateImage past the limits is undefined
+        int max = depth > 1 ? VkContext.maxImageDimension3D() : VkContext.maxImageDimension2D();
+        if (width < 1 || height < 1 || depth < 1 || width > max || height > max || depth > max) {
+            throw new IllegalStateException("an image of " + width + "x" + height + "x" + depth + " is outside this device's limit of " + max + " a side");
+        }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkImageCreateInfo info = VkImageCreateInfo.calloc(stack).sType$Default().imageType(depth > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D).format(format)
                     .mipLevels(levels).arrayLayers(1).samples(VK_SAMPLE_COUNT_1_BIT).tiling(VK_IMAGE_TILING_OPTIMAL)

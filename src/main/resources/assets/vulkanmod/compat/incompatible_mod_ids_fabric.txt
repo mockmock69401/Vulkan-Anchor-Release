@@ -1,0 +1,4 @@
+# Mod ids VulkanMod turns off by itself at startup on Fabric only, beside incompatible_mod_ids.txt: their Forge builds run with it.
+# ImmediatelyFast 1.5.5 and 1.5.6 also declare "breaks": {"vulkanmod": "*"}, with which Fabric Loader stops the game before any of
+# VulkanMod's code runs; this turns off the ones a pack lets through (config/fabric_loader_dependencies.json) or that declare nothing.
+immediatelyfast
