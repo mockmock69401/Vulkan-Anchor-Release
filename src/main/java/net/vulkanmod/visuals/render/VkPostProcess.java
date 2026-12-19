@@ -105,6 +105,8 @@ public final class VkPostProcess {
     COPY_WET_CLIMATE = WetClimateMap.BINDING,
     //2026-12-04: the depth right after the opaque terrain at 32 (VkDepthCapture TERRAIN), read by the Anime Nether lava's shore
     COPY_TERRAIN_DEPTH = 32,
+    //2026-12-19: the main depth as drawn at 33, in front of the scene depth where a mod's overlay is looked through
+    COPY_DRAWN_DEPTH = 33,
     //2026-11-13: the reflection reads the frame's sun open share at 12 (sunOpenBuffer, written before the composite)
     REFLECTION_SUN_OPEN = 12,
     //2026-11-16 (session 16b): the reflection reads the terrain's albedo image at 13 (an albedo metal's mirror F0, its .PBR builds)
@@ -305,6 +307,12 @@ public final class VkPostProcess {
     private final VkImage2D cloudMap;
     //Session 15: the round moon's face with its mips (MoonFace), uploaded once (again if that frame was dropped), and its sampler
     private final VkImage2D moonFace;
+    /** 2026-12-19: the resource packs' sun and moon (SkyArt), bound in moonFace's place with the square shape; its pixels and what is uploaded. */
+    private final VkImage2D skyArt;
+    private byte[] skyArtPixels;
+    private int skyArtVersion, skyArtUploaded = -1;
+    private long skyArtSerial = -1;
+    private boolean skyArtOn;
     private final long moonSampler;
     private long moonFaceSerial = -1;
     //P7l design 3.3: bound in place of the light volume (16 bytes) and of the LOD light (1x1) when there is none
@@ -329,6 +337,10 @@ public final class VkPostProcess {
     //2026-10-29: this frame's colour right after the translucent terrain (0: none, the main colour stands in: nothing differs)
     private long colourAfterView;
     private long terrainDepthView;
+    private long drawnDepthView;
+    private VkGpuBuffer overlayGroups;
+    /** 2026-12-19: overlay.comp; null when it could not be built (a mod's overlay is then not drawn over the scene). */
+    private final VkComputeProgram overlay = optional("postOverlay");
     private VkImage2D scene, sceneLit, shaftMaskImage, shaftImage, lightImage, lightBlurImage, sunImage, plantSunImage;
     private VkImage2D[] bloom;
     private int width, height;
@@ -340,7 +352,7 @@ public final class VkPostProcess {
         VkGraphicsProgram finalDraw = null;
         VkComputeProgram lighting = null, lightingBlur = null, reflection = null, volumetric = null, volumetricBlur = null;
         VkGpuBuffer copyUniformBuffer = null, lightingUniformBuffer = null, reflectionUniformBuffer = null, volumetricUniformBuffer = null;
-        VkImage2D cloudMap = null, lodLightStandIn = null, moonFace = null, skyMap = null, skyMapStandIn = null;
+        VkImage2D cloudMap = null, lodLightStandIn = null, moonFace = null, skyArt = null, skyMap = null, skyMapStandIn = null;
         VkGpuBuffer lightStandIn = null, sunOpenBuffer = null, skyMapTiles = null;
         VkAmbientOcclusion ao = null;
         long nearest = 0, linear = 0, cloudSampler = 0, moonSampler = 0;
@@ -358,6 +370,8 @@ public final class VkPostProcess {
             cloudMap = VkImage2D.create(VK_FORMAT_R8G8B8A8_UNORM, CloudMath.MAP, CloudMath.MAP, 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
             MoonFace face = MoonFace.get();
             moonFace = VkImage2D.create(VK_FORMAT_R8G8B8A8_UNORM, face.size, face.size, face.levels.length, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+            skyArt = VkImage2D.create(VK_FORMAT_R8G8B8A8_UNORM, SkyArt.CELL * SkyArt.COLUMNS, SkyArt.CELL * SkyArt.ROWS, 1,
+                    VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
             moonSampler = VkSamplers.linearMipClamp();
             lightStandIn = VkGpuBuffer.device(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
             sunOpenBuffer = VkGpuBuffer.device(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
@@ -408,6 +422,7 @@ public final class VkPostProcess {
             if (cloudSampler != 0) VkSamplers.free(cloudSampler);
             if (cloudMap != null) cloudMap.free();
             if (moonFace != null) moonFace.free();
+            if (skyArt != null) skyArt.free();
             if (moonSampler != 0) VkSamplers.free(moonSampler);
             if (lightStandIn != null) lightStandIn.free();
             if (sunOpenBuffer != null) sunOpenBuffer.free();
@@ -456,6 +471,7 @@ public final class VkPostProcess {
         this.cloudSampler = cloudSampler;
         this.cloudMap = cloudMap;
         this.moonFace = moonFace;
+        this.skyArt = skyArt;
         this.moonSampler = moonSampler;
         this.lightStandIn = lightStandIn;
         this.lodLightStandIn = lodLightStandIn;
@@ -798,6 +814,37 @@ public final class VkPostProcess {
         this.terrainDepthView = view;
     }
 
+    /** 2026-12-19: before prepare(), the resource packs' sun and moon for the square shape (SkyArt); whether they can be drawn. */
+    public boolean skyArt(byte[] pixels, int version) {
+        this.skyArtPixels = pixels;
+        this.skyArtVersion = version;
+        return pixels != null;
+    }
+
+    private VkImage2D moonBound() {
+        return this.skyArtOn ? this.skyArt : this.moonFace;
+    }
+
+    /** 2026-12-19: before compute(), the main depth as drawn, where compute's depths hold the scene depth (VkDepthCapture.sceneDepth). */
+    public void drawnDepth(long view, VkGpuBuffer overlayGroups) {
+        this.drawnDepthView = view;
+        this.overlayGroups = overlayGroups;
+    }
+
+    /**
+     * 2026-12-19: a mod's overlay the scene depth looked through, over the finished scene (overlay.comp), in place; no work groups while
+     * there is none. overlayGroups null: the depths are the drawn ones.
+     */
+    private void layOverlay(VkCommandBuffer cmd, long mainColourView, long sceneDepthView) {
+        if (this.overlay == null || this.overlayGroups == null || this.colourAfterView == 0 || this.drawnDepthView == 0) return;
+        this.scene.transition(cmd, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+        this.overlay.dispatchIndirect(cmd, new VkBindings().storageImage(DST, this.scene.view()).sampledView(1, mainColourView, this.nearest)
+                .sampledView(2, this.colourAfterView, this.nearest).sampledView(3, this.drawnDepthView, this.nearest)
+                .sampledView(4, sceneDepthView, this.nearest), null, this.overlayGroups, 0);
+        toRead(cmd, this.scene);
+    }
+
     /** 2026-11-13 (session 19): before prepare(), the nether portals' boxes around the camera and the glow strength (PortalLights). */
     public void preparePortals(java.util.List<PortalLights.Box> boxes, double x, double y, double z, float strength) {
         PortalLights.write(this.copyUniforms, boxes, x, y, z, strength);
@@ -994,6 +1041,19 @@ public final class VkPostProcess {
                 }
             }
             this.moonFaceSerial = VkFrames.serial();
+        }
+        //2026-12-19: the resource packs' sun and moon, when read anew, while the square shape draws them
+        this.skyArtOn = WaterMath.celestialArt(this.sky.celestial()) && this.skyArtPixels != null;
+        if (this.skyArtOn && (this.skyArtUploaded != this.skyArtVersion || VkFrames.isDropped(this.skyArtSerial))) {
+            ByteBuffer pixels = MemoryUtil.memAlloc(this.skyArtPixels.length);
+            try {
+                pixels.put(this.skyArtPixels).flip();
+                upload.uploadImage(this.skyArt, 0, 0, 0, this.skyArt.width, this.skyArt.height, MemoryUtil.memAddress(pixels));
+            } finally {
+                MemoryUtil.memFree(pixels);
+            }
+            this.skyArtUploaded = this.skyArtVersion;
+            this.skyArtSerial = VkFrames.serial();
         }
         //Session 12 follow-up: the anime stars (their band's map once baked; vanilla's stars stay where the composite draws no sky)
         VisualsConfig animeConfig = DimensionSkies.current();
@@ -1213,13 +1273,14 @@ public final class VkPostProcess {
                 .sampledView(COPY_COLOUR_AFTER, this.colourAfterView != 0 ? this.colourAfterView : mainColourView, this.nearest)
                 .sampledView(COPY_BEFORE_TRANSLUCENT, depths.beforeTranslucent(), this.nearest)
                 .sampledView(COPY_TERRAIN_DEPTH, this.terrainDepthView != 0 ? this.terrainDepthView : depths.main(), this.nearest)
+                .sampledView(COPY_DRAWN_DEPTH, this.drawnDepthView != 0 ? this.drawnDepthView : depths.main(), this.nearest)
                 .storageImage(COPY_TERRAIN_NORMAL, light.terrainNormal()).storageImage(COPY_TERRAIN_SPECULAR, light.terrainSpecular())
                 .storage(COPY_SUN_OPEN, this.sunOpenBuffer).storage(COPY_PARTICLE_TILES, this.particleTiles)
                 .storageImage(COPY_SKY_HALF_CLOUD, this.skyHalfCloud.view()).storageImage(COPY_SKY_HALF_AURORA, this.skyHalfAurora.view())
                 .storageImage(COPY_SKY_HALF_HISTORY, this.skyHalfHistory.view())
                 .sampled(COPY_AURORA_MAP, this.auroraMap != null ? this.auroraMap : this.moonFace, this.auroraMap != null ? this.linear : this.moonSampler)
                 .sampled(COPY_PAINTED_ATLAS, this.paintedBound(), this.paintedSamplerBound())
-                .sampled(COPY_MOON_FACE, this.moonFace, this.moonSampler).storageImage(COPY_HEAT, this.heatImage.view())
+                .sampled(COPY_MOON_FACE, this.moonBound(), this.moonSampler).storageImage(COPY_HEAT, this.heatImage.view())
                 .sampled(COPY_GALAXY_MAP, this.galaxyMapBound(), this.galaxyMapBound() != this.moonFace ? this.galaxySampler : this.moonSampler)
                 .sampled(COPY_FOOTPRINTS, this.footprintMap != null ? this.footprintMap : this.lodLightStandIn, this.nearest)
                 .sampled(COPY_WET_CLIMATE, this.wetClimateRead ? this.wetClimateMap : this.lodLightStandIn, this.nearest);
@@ -1294,6 +1355,7 @@ public final class VkPostProcess {
         toRead(cmd, this.heatImage);
         VkGpuTimer.mark(cmd, "post.reflection");
         this.computeReflection(cmd, depths, data, ready, lodLight, light.terrainLight(), light.terrainNormal(), light.terrainAlbedo());
+        this.layOverlay(cmd, mainColourView, depths.main());
         VkGpuTimer.mark(cmd, "post.bloom");
         this.bloom[0].transitionFromUndefined(cmd, VK_IMAGE_LAYOUT_GENERAL, COMPUTE_AND_FRAGMENT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_ACCESS_SHADER_WRITE_BIT);
@@ -1467,7 +1529,7 @@ public final class VkPostProcess {
                 .sampled(REFLECTION_PAINTED_ATLAS, this.paintedBound(), this.paintedSamplerBound())
                 .storage(REFLECTION_LIGHT_DATA, data).storage(REFLECTION_LIGHT_READY, ready).sampled(REFLECTION_SUN, this.sunImage, this.nearest)
                 .sampledView(REFLECTION_LOD_LIGHT, lodLight, this.nearest).storageImage(REFLECTION_TERRAIN_LIGHT, terrainLight)
-                .storageImage(REFLECTION_TERRAIN_NORMAL, terrainNormal).sampled(REFLECTION_MOON_FACE, this.moonFace, this.moonSampler)
+                .storageImage(REFLECTION_TERRAIN_NORMAL, terrainNormal).sampled(REFLECTION_MOON_FACE, this.moonBound(), this.moonSampler)
                 .storage(REFLECTION_SUN_OPEN, this.sunOpenBuffer).storageImage(REFLECTION_TERRAIN_ALBEDO, terrainAlbedo)
                 .storage(REFLECTION_WAKES, this.wakeBuffer != null ? this.wakeBuffer : this.lightStandIn)
                 .storage(REFLECTION_SKY_MAP_TILES, this.skyMapTiles);
@@ -1679,6 +1741,7 @@ public final class VkPostProcess {
     /** Call when a frame starts recording: transitions of a dropped frame are undone. */
     public void tick() {
         this.cloudMap.tick();
+        this.skyArt.tick();
         if (this.precipitationMap != null) this.precipitationMap.tick();
         if (this.footprintMap != null) this.footprintMap.tick();
         if (this.auroraMap != null) this.auroraMap.tick();
@@ -1733,6 +1796,8 @@ public final class VkPostProcess {
         VkSamplers.free(this.cloudSampler);
         this.cloudMap.free();
         this.moonFace.free();
+        this.skyArt.free();
+        if (this.overlay != null) this.overlay.free();
         VkSamplers.free(this.moonSampler);
         if (this.galaxyMap != null) this.galaxyMap.free();
         if (this.animeMap != null) this.animeMap.free();

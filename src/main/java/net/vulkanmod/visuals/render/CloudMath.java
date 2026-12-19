@@ -458,7 +458,7 @@ public final class CloudMath {
         float[] span = interval(r, origin, dir, maxDist);
         if (span != null) {
             float len = span[1] - span[0];
-            int n = (int) Math.max(REAL_SAMPLES_MIN, Math.min(Math.max(samples, REAL_SAMPLES_MIN), Math.ceil(len / REAL_STEP)));
+            int n = samples < 0 ? -samples : (int) Math.max(REAL_SAMPLES_MIN, Math.min(Math.max(samples, REAL_SAMPLES_MIN), Math.ceil(len / REAL_STEP)));
             float dt = len / n;
             for (int i = 0; i < REAL_SAMPLES_HIGH; i++) {
                 if (i >= n || trans < 0.01f) break;
@@ -776,7 +776,7 @@ public final class CloudMath {
         //2026-11-23: a ray that misses the layer still meets the cirrus behind it
         float len = span == null ? 0 : span[1] - span[0];
         float k = animeScale(r);
-        int n = len > 0 ? (int) Math.max(Math.min(samples, ANIME_SAMPLES_MIN), Math.min(samples, Math.ceil(len / (ANIME_STEP * k)))) : 0;
+        int n = len > 0 ? (samples < 0 ? -samples : (int) Math.max(Math.min(samples, ANIME_SAMPLES_MIN), Math.min(samples, Math.ceil(len / (ANIME_STEP * k))))) : 0;
         float dt = len / Math.max(n, 1);
         float trans = 1, tsum = 0, wsum = 0;
         for (int i = 0; i < ANIME_SAMPLES_HIGH; i++) {

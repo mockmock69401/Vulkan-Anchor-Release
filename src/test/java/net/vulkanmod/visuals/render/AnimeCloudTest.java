@@ -61,7 +61,7 @@ class AnimeCloudTest {
         assertEquals(CloudMath.ANIME_SAMPLES_MEDIUM, CloudMath.animeSamples(1));
         assertEquals(CloudMath.ANIME_SAMPLES_HIGH, CloudMath.animeSamples(2));
         String reflection = ShaderFiles.read("post/reflection.comp");
-        assertTrue(reflection.contains("animeMarch(origin, dir, HAZE_MAX_DISTANCE, cloudLightDir.xyz, jitter, ANIME_REFLECT_SAMPLES, false)"));
+        assertTrue(reflection.contains("animeMarch(origin, dir, HAZE_MAX_DISTANCE, cloudLightDir.xyz, jitter, fine ? -SKY_MAP_SAMPLES : ANIME_REFLECT_SAMPLES, false)"));
         //Left out of the lean reflection build with the realistic march (VkPostProcess picks the lean one when Values.realistic() is false)
         int lean = reflection.indexOf("#ifndef REFLECT_LEAN"), anime = reflection.indexOf("if (cloudAnime())"), end = reflection.indexOf("#endif", lean);
         assertTrue(lean >= 0 && lean < anime && anime < end, "the anime branch sits in the non-lean part");

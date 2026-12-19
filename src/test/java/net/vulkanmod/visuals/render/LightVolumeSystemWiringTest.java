@@ -59,7 +59,8 @@ class LightVolumeSystemWiringTest {
         List<String> clear = calls("net/vulkanmod/visuals/render/VkLightVolume", "clearIfNeeded");
         assertTrue(clear.contains("VK10.vkCmdFillBuffer") && clear.contains("VkFrames.isDropped") && clear.contains("VK10.vkCmdPipelineBarrier"), clear.toString());
         List<String> upload = calls("net/vulkanmod/visuals/render/VkLightVolume", "upload");
-        assertEquals(2, upload.stream().filter("VkUploadStream.upload"::equals).count(), upload.toString());
+        //The bytes, the key, then the chunk's open height (2026-12-19)
+        assertEquals(3, upload.stream().filter("VkUploadStream.upload"::equals).count(), upload.toString());
     }
 
     /** A clear after a dropped frame wipes keys the CPU counts as held: they are forgotten and uploaded again. */

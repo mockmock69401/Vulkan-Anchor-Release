@@ -96,6 +96,8 @@ layout(binding = 31) uniform sampler2D paintedAtlas;
 //2026-12-04: the depth right after the opaque terrain, before the entities and the particles (VkDepthCapture TERRAIN, taken while the
 // Anime Nether's lava look runs; the main depth when not taken): netherlook.glsl's shore looks only at the terrain
 layout(binding = 32) uniform sampler2D terrainDepth;
+//2026-12-19: the main depth as drawn, in front of mainDepth (scene_depth.comp) where a mod's overlay is looked through
+layout(binding = 33) uniform sampler2D drawnDepth;
 
 //Slots (boundary 3.2). 0, 1, 2, 8 fixed meanings (W4 writes them); 3..7, 9, 25 W4's struct Atmosphere in field order; 26..28 W4's
 // star inputs; 29 W4's look slot; 30..34 W4's reserved slots
@@ -1758,7 +1760,9 @@ void main() {
         behind = texelFetch(colourAfterTranslucent, p, 0).rgb;
         overdrawn = overdrawnAfterTranslucent(behind, colour.rgb);
         vec3 own;
-        if (!(overdrawn && translucentParticle(p, colour.rgb, behind, own, cover))) {
+        //2026-12-19: a mod's overlay the scene depth looks through is no particle (and no background for one: drawn over)
+        bool overlay = texelFetch(drawnDepth, p, 0).r < texelFetch(mainDepth, p, 0).r;
+        if (overlay || !(overdrawn && translucentParticle(p, colour.rgb, behind, own, cover))) {
             cover = 1.0;
         }
         result = imageLoad(sceneOut, p);
@@ -1785,6 +1789,8 @@ void main() {
     imageStore(sceneOut, p, result);
 }
 #else
+//2026-12-19: where the scene depth looks through a mod's overlay (scene_depth.comp), what lies behind it is composited from its own colour
+// and keeps its reflection mark; overlay.comp lays the overlay over the finished scene
 //The composite: one pixel each. A translucent particle is composited as an opaque surface at its own colour and its tile flagged for
 // the .PARTICLES pass, which lays it over its background
 void main() {
@@ -1794,11 +1800,16 @@ void main() {
         return;
     }
     vec4 colour = texelFetch(mainColour, p, 0);
-    vec3 behind = texelFetch(colourAfterTranslucent, p, 0).rgb;
-    bool overdrawn = overdrawnAfterTranslucent(behind, colour.rgb);
+    vec4 behindColour = texelFetch(colourAfterTranslucent, p, 0);
+    vec3 behind = behindColour.rgb;
+    bool overlay = texelFetch(drawnDepth, p, 0).r < texelFetch(mainDepth, p, 0).r;
+    bool overdrawn = !overlay && overdrawnAfterTranslucent(behind, colour.rgb);
     vec3 own;
     float cover;
-    if (overdrawn && translucentParticle(p, colour.rgb, behind, own, cover)) {
+    if (overlay) {
+        //With its alpha: the blend over it changed the marks of the blocks behind
+        colour = behindColour;
+    } else if (overdrawn && translucentParticle(p, colour.rgb, behind, own, cover)) {
         colour = vec4(own, 1.0);
         particleTile[gl_WorkGroupID.y*gl_NumWorkGroups.x + gl_WorkGroupID.x] = 1u;
     }

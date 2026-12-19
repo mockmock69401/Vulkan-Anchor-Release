@@ -100,6 +100,14 @@ public final class CelestialUniforms {
             return new Values(this.celestial, this.aurora, t);
         }
 
+        /** 2026-12-19: a copy with the square shape drawn from the resource packs' sun and moon (SkyArt); another shape stays. */
+        public Values withArt(boolean known) {
+            if (!known || this.celestial[0] != 0) return this;
+            float[] c = this.celestial.clone();
+            c[0] = WaterMath.CELESTIAL_ART;
+            return new Values(c, this.aurora, this.tints);
+        }
+
         public boolean auroraOn() {
             return this.aurora[0] > 0;
         }
