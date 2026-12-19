@@ -184,7 +184,10 @@ const float HAZE_MAX_DISTANCE = 1000000.0;
 // d - small beyond a few onsets (unchanged at the horizon and in the sky). Never decreases with d. 2026-11-09 (session 1b): 400 kept everything within 150 blocks clear and the haze only began at the render distance's edge,
 // where the border fog took over. 32 lets it start a few blocks out, as in the references (Luxium: fog start 8 blocks, a near fade of
 // about 40)
-const float HAZE_ONSET = 32.0;
+//2026-12-19:
+// 96. On a forest hill 100 to 200 blocks away the darkest twentieth of the pixels stood at 81 of 255 against Reimagined's 49, of it
+// 23 by the aerial haze alone
+const float HAZE_ONSET = 96.0;
 //2026-11-09 (session 1b): the aerial veil. Seen from a hill at noon, Luxium and Complementary Reimagined veil terrain 100 to 250 blocks
 // away in blue-grey and keep it there (Luxium: a maximum opacity of 0.64), while the far distance fades on into the sky. The aerial
 // haze's air mass along a view is therefore not just the distance over AIR_MASS_BLOCKS: near the camera it builds VEIL_GAIN times faster,
@@ -197,8 +200,10 @@ const float HAZE_ONSET = 32.0;
 // beyond it. The colour is the
 // sky's own in-scatter over that air mass (airlight: blue by day, warm toward a low sun through the low haze band), so the veil at any
 // distance is a sky of that many air masses in the view's direction
-const float VEIL_GAIN = 35.0;
-const float VEIL_RANGE = 300.0;
+//2026-12-19: the same veil in the end (VEIL_GAIN x VEIL_RANGE unchanged), built over 3.5 times the distance: 300 blocks of 35 covered the
+// land from 100 blocks on almost evenly, which flattened it; now each farther hill is a little paler than the one before it
+const float VEIL_GAIN = 10.0;
+const float VEIL_RANGE = 1050.0;
 const float VEIL_HEIGHT = 200.0;
 const float MIN_DEPTH = 0.000001;
 

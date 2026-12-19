@@ -95,7 +95,7 @@ public final class PostUniforms {
             }
         }
         return new Values(width, height, settings.exposure() * PostMath.EXPOSURE_SCALE, PostMath.toneKnee(settings.toneStrength()),
-                settings.bloomStrength() * PostMath.BLOOM_MIX, 1f / Math.max(1, bloomLevels), shaft, shaftsOn, warm, cool,
+                settings.bloomStrength() * PostMath.BLOOM_MIX * (hasSky ? PostMath.bloomDay(SunMath.sunDirection(timeOfDay).y) : 1), 1f / Math.max(1, bloomLevels), shaft, shaftsOn, warm, cool,
                 settings.saturation(), settings.contrast(), settings.vignetteStrength());
     }
 }

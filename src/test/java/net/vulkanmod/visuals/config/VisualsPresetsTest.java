@@ -151,6 +151,7 @@ class VisualsPresetsTest {
                 for (int v = item.min(); v <= item.max(); v++) {
                     if (v == value(key, level) || keepsLook(key, v)) continue;//session 11: the anime clouds are a look
                     VisualsConfig c = new VisualsConfig();
+                    c.colourPreset = ColourPresets.CUSTOM;//2026-12-20: Lighthouse keeps its realistic clouds
                     apply(c, level);
                     VisualsOptionLayout.set(c, item, v);
                     assertFalse(matches(c, level), key + "=" + v + " at " + level);
@@ -261,8 +262,12 @@ class VisualsPresetsTest {
         }
         //The realistic style is a cost level: a level that does not pick it is Custom with it
         VisualsConfig c = new VisualsConfig();
+        c.colourPreset = ColourPresets.CUSTOM;
         apply(c, HIGH);
         c.cloudStyle = net.vulkanmod.visuals.render.CloudMath.STYLE_REALISTIC;
         assertEquals(CUSTOM, detect(c));
+        //unless the palette picks it (2026-12-20: Lighthouse does)
+        c.colourPreset = ColourPresets.DEFAULT;
+        assertEquals(HIGH, detect(c));
     }
 }

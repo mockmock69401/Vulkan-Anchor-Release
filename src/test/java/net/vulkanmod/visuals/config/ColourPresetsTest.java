@@ -43,7 +43,10 @@ class ColourPresetsTest {
             assertEquals(ColourPresets.look(key, ColourPresets.DEFAULT), VisualsOptionLayout.get(new VisualsConfig(), VisualsOptionLayout.item(key)), key);
             assertEquals(ColourPresets.look(key, ColourPresets.ANIME), VisualsOptionLayout.defaultValue(VisualsOptionLayout.item(key)), key);
         }
-        assertEquals(ColourPresets.DEFAULT, ColourPresets.detect(new VisualsConfig()));
+        //the fields' own values, with the realistic clouds Lighthouse picks since 2026-12-20
+        VisualsConfig lighthouse = new VisualsConfig();
+        lighthouse.cloudStyle = ColourPresets.clouds(ColourPresets.DEFAULT);
+        assertEquals(ColourPresets.DEFAULT, ColourPresets.detect(lighthouse));
         assertEquals(ColourPresets.ANIME, ColourPresets.detect(VisualsConfig.defaults()));
         assertTrue(ColourPresets.look("saturation", ColourPresets.ANIME) > ColourPresets.look("saturation", ColourPresets.DEFAULT));
         assertTrue(ColourPresets.look("fog_strength", ColourPresets.HORROR) > ColourPresets.look("fog_strength", ColourPresets.DEFAULT));
@@ -154,8 +157,7 @@ class ColourPresetsTest {
     @Test
     void theAnimePaletteBringsTheAnimeClouds() {
         VisualsConfig fresh = new VisualsConfig();
-        assertEquals(CloudMath.STYLE_VANILLA, fresh.cloudStyle, "the default sky is unchanged");
-        assertEquals(ColourPresets.DEFAULT, ColourPresets.detect(fresh));
+        assertEquals(CloudMath.STYLE_VANILLA, fresh.cloudStyle, "the field's own value is unchanged");
         VisualsConfig c = new VisualsConfig();
         ColourPresets.apply(c, ColourPresets.ANIME);
         //2026-11-23; 2026-11-24: the anime (watercolour) clouds again
@@ -170,12 +172,12 @@ class ColourPresetsTest {
         }
         c.cloudStyle = CloudMath.STYLE_ANIME;
         assertEquals(ColourPresets.ANIME, ColourPresets.detect(c));
-        //2026-11-16: the other palettes are PaletteCloudStyleTest's; anime clouds by hand under Default keep it (2026-11-24: Horror picks
-        // the realistic clouds), Custom changes nothing
+        //2026-11-16: the other palettes are PaletteCloudStyleTest's; Horror (2026-11-24) and Default (2026-12-20) pick
+        // the realistic clouds, Custom changes nothing
         VisualsConfig e = new VisualsConfig();
         ColourPresets.apply(e, ColourPresets.DEFAULT);
         e.cloudStyle = CloudMath.STYLE_ANIME;
-        assertEquals(ColourPresets.DEFAULT, ColourPresets.detect(e), "anime clouds by hand under another palette keep it");
+        assertEquals(ColourPresets.CUSTOM, ColourPresets.detect(e), "2026-12-20: Default needs its realistic clouds");
         assertEquals(CloudMath.STYLE_ANIME, ColourPresets.cloudStyle(ColourPresets.CUSTOM, CloudMath.STYLE_ANIME), "Custom changes nothing");
     }
 

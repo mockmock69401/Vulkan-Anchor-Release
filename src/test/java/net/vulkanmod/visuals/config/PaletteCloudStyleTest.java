@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * 2026-11-16: Realistic and Cinematic pick the realistic clouds, Anime the anime
  * ones, and Default and Horror leave the style as the player set it; the performance presets keep a palette's clouds. 2026-11-23 (the
- * user:): Anime picked the realistic clouds too; 2026-11-24: the anime (watercolour) clouds again.
+ * user:): Anime picked the realistic clouds too; 2026-11-24: the anime (watercolour) clouds again. 2026-12-20: Default (Lighthouse) picks the realistic clouds as Horror (Insomnia) does.
  */
 class PaletteCloudStyleTest {
     private static final int[] STYLES = {CloudMath.STYLE_VANILLA, CloudMath.STYLE_REALISTIC, CloudMath.STYLE_ANIME};
@@ -24,7 +24,7 @@ class PaletteCloudStyleTest {
         return switch (palette) {
             case ColourPresets.ANIME -> CloudMath.STYLE_ANIME;
             //2026-11-24: Horror picks the realistic clouds
-            case ColourPresets.HORROR -> CloudMath.STYLE_REALISTIC;
+            case ColourPresets.DEFAULT, ColourPresets.HORROR -> CloudMath.STYLE_REALISTIC;
             default -> style;
         };
     }
@@ -57,32 +57,49 @@ class PaletteCloudStyleTest {
         }
     }
 
-    /**
-     * leaving Anime for Default or Horror kept wiping the cloud choice (back to the vanilla shape at High). Since
-     * 2026-11-24 Horror picks the realistic clouds; Default still keeps the choice.
-     */
+    /** 2026-12-20: Lighthouse and Insomnia bring the realistic clouds from any style, Ethereal the anime ones. */
     @Test
-    void defaultKeepsTheChoice() {
-        for (int to : new int[]{ColourPresets.DEFAULT}) {
+    void lighthouseAndInsomniaAreRealisticAndEtherealIsAnime() {
+        assertEquals(CloudMath.STYLE_REALISTIC, ColourPresets.clouds(ColourPresets.DEFAULT));
+        assertEquals(CloudMath.STYLE_REALISTIC, ColourPresets.clouds(ColourPresets.HORROR));
+        assertEquals(CloudMath.STYLE_ANIME, ColourPresets.clouds(ColourPresets.ANIME));
+        assertEquals(CloudMath.STYLE_ANIME, VisualsConfig.defaults().cloudStyle, "a first start is on Ethereal");
+    }
+
+    /** A file saved on Lighthouse before revision 32 takes the realistic clouds and keeps its palette and level; a Custom one keeps its own. */
+    @Test
+    void anOlderLighthouseFileTakesTheRealisticClouds(@TempDir Path dir) throws Exception {
+        for (int revision : new int[]{28, 30, 31}) {
             for (int style : STYLES) {
-                VisualsConfig c = new VisualsConfig();
-                c.cloudStyle = style;
-                ColourPresets.apply(c, to);
-                assertEquals(style, c.cloudStyle, "palette " + to);
-                assertEquals(to, ColourPresets.detect(c), "any cloud style is on palette " + to);
+                for (int preset : new int[]{VisualsPresets.POTATO, VisualsPresets.HIGH, VisualsPresets.ULTRA}) {
+                    String what = "revision " + revision + ", style " + style + ", preset " + preset;
+                    VisualsConfig c = new VisualsConfig();
+                    VisualsPresets.apply(c, preset);
+                    ColourPresets.apply(c, ColourPresets.DEFAULT);
+                    c.cloudStyle = style;
+                    Path f = dir.resolve("on.json");
+                    c.write(f);
+                    OldFile.age(f, revision);
+                    VisualsConfig read = VisualsConfig.read(f);
+                    assertEquals(CloudMath.STYLE_REALISTIC, read.cloudStyle, what);
+                    assertEquals(ColourPresets.DEFAULT, read.colourPreset, what);
+                    assertEquals(preset, read.preset, what);
+                    //a colour changed by hand: not on the palette, its clouds stay
+                    c.setColour(net.vulkanmod.visuals.render.ShaderColours.Colour.FOG, 0x102030);
+                    c.write(f);
+                    OldFile.age(f, revision);
+                    read = VisualsConfig.read(f);
+                    assertEquals(style, read.cloudStyle, what);
+                    assertEquals(ColourPresets.CUSTOM, read.colourPreset, what);
+                }
             }
-            //the clouds Anime brought stay too: Default never changes the clouds
-            VisualsConfig d = new VisualsConfig();
-            ColourPresets.apply(d, ColourPresets.ANIME);
-            ColourPresets.apply(d, to);
-            assertEquals(CloudMath.STYLE_ANIME, d.cloudStyle);
         }
     }
 
-    /** Realistic, Cinematic and Anime show only while their clouds are on; changing the style by hand shows Custom. */
+    /** Every palette shows only while their clouds are on; changing the style by hand shows Custom. */
     @Test
     void aPaletteWithCloudsNeedsThem() {
-        for (int palette : new int[]{ColourPresets.ANIME, ColourPresets.HORROR}) {
+        for (int palette : PALETTES) {
             VisualsConfig c = new VisualsConfig();
             ColourPresets.apply(c, palette);
             for (int style : STYLES) {
@@ -112,14 +129,12 @@ class PaletteCloudStyleTest {
                 assertEquals(palette, ColourPresets.detect(c), "the palette stays");
                 assertEquals(level, VisualsPresets.detect(c), "the level stays");
             }
-            //the realistic clouds by hand under Default: a level's own style
-            for (int palette : new int[]{ColourPresets.DEFAULT}) {
-                VisualsConfig d = new VisualsConfig();
-                ColourPresets.apply(d, palette);
-                d.cloudStyle = CloudMath.STYLE_REALISTIC;
-                VisualsPresets.apply(d, level);
-                assertEquals(VisualsPresets.value(ColourPresets.CLOUD_KEY, level), d.cloudStyle);
-            }
+            //the realistic clouds by hand under no palette: a level's own style
+            VisualsConfig d = new VisualsConfig();
+            d.colourPreset = ColourPresets.CUSTOM;
+            d.cloudStyle = CloudMath.STYLE_REALISTIC;
+            VisualsPresets.apply(d, level);
+            assertEquals(VisualsPresets.value(ColourPresets.CLOUD_KEY, level), d.cloudStyle);
         }
         assertFalse(VisualsPresets.keepsLook(ColourPresets.CLOUD_KEY, CloudMath.STYLE_REALISTIC), "no palette known: not kept");
         assertTrue(VisualsPresets.keepsLook(ColourPresets.CLOUD_KEY, CloudMath.STYLE_ANIME));

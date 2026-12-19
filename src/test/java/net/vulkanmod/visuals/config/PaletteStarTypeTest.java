@@ -64,8 +64,7 @@ class PaletteStarTypeTest {
                 assertEquals(shown, ColourPresets.detect(c), "palette " + palette + ", type " + type);
             }
         }
-        //the default config is on Default with vanilla's stars, as before
-        assertEquals(ColourPresets.DEFAULT, ColourPresets.detect(new VisualsConfig()));
+        //the fields' own value is vanilla's stars, as before
         assertEquals(StarMath.TYPE_VANILLA, new VisualsConfig().starType);
     }
 

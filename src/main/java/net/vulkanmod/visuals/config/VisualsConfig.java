@@ -90,8 +90,14 @@ public class VisualsConfig {
      * its values and shows Custom.
      * 31 (2026-11-25): the Horror palette picks its own End sky (END_SKY_HORROR); a file saved
      * on Horror (its other settings still the palette's) takes it and stays on Horror.
+     * 32 (2026-12-20): the Anime palette's calmer exposure and tone curve, and the Default (Lighthouse) palette picks the realistic clouds;
+     * a file saved on either (its other settings still the palette's) takes them and stays on it, one changed by hand keeps its values.
      */
-    private static final int REVISION = 31;
+    private static final int REVISION = 32;
+    /** 2026-12-19: the Anime palette's calmer exposure and tone curve (ColourPresets.LOOK_BEFORE_32). */
+    static final int ANIME_TONE_REVISION = 32;
+    /** 2026-12-20: the first revision whose Default (Lighthouse) palette picks the realistic clouds. */
+    static final int DEFAULT_CLOUDS_REVISION = 32;
     /** 2026-11-25: the first revision whose Horror palette picks its own End sky. */
     static final int HORROR_END_REVISION = 31;
     /**
@@ -247,6 +253,11 @@ public class VisualsConfig {
         //2026-11-24: the palettes' new numbers, and a file on Realistic or Cinematic (gone) takes Default; first, since every palette
         // check below (and the performance preset's, which keeps a palette's clouds and Horror's auroras off) reads the new numbers
         if (fileRevision < THREE_PALETTES_REVISION) ColourPresets.moveRetired(c, missing);
+        //2026-12-20 (revision 32): a file on Default, which left the clouds as they were, takes the realistic ones it picks now and stays on
+        // it; here, so every palette check below finds them; a file those checks find off the palette gets its own clouds back (at the end)
+        int cloudsBefore = c.cloudStyle;
+        boolean defaultClouds = fileRevision < DEFAULT_CLOUDS_REVISION && c.colourPreset == ColourPresets.DEFAULT;
+        if (defaultClouds) c.cloudStyle = ColourPresets.clouds(ColourPresets.DEFAULT);
         //2026-11-24 (revision 30): a file on the old Horror palette takes the retuned one (and stays on it); next, since the palette checks
         // below compare today's Horror row
         if (fileRevision < HORROR_RETUNE_REVISION) {
@@ -304,6 +315,7 @@ public class VisualsConfig {
         }
         //2026-11-23: a file still on Anime's old row (moonlight 70) takes the new one; first, so the Anime checks below see it
         if (fileRevision < ROUND_SKY_REVISION) ColourPresets.moveOldRows(c, ColourPresets.LOOK_BEFORE_27, java.util.Map.of());
+        if (fileRevision >= ROUND_SKY_REVISION && fileRevision < ANIME_TONE_REVISION) ColourPresets.moveOldRows(c, ColourPresets.LOOK_BEFORE_32, java.util.Map.of());
         //The cloud style an Anime file saved before 27 had under the old palette counts as the palette's (the anime clouds, assumed for a
         // file older than 10, which the old palette gave them on load); the block after the stars' gives it the palette's clouds (the
         // anime ones again since 29)
@@ -337,6 +349,11 @@ public class VisualsConfig {
             c.aurora = CelestialUniforms.AURORA_OFF;
         }
         c.colourPreset = ColourPresets.validated(c);
+        if (defaultClouds && c.colourPreset != ColourPresets.DEFAULT) {
+            c.cloudStyle = cloudsBefore;
+            c.colourPreset = ColourPresets.validated(c);
+            c.preset = VisualsPresets.validated(c);
+        }
         if (c.revision < REVISION) c.revision = REVISION;
         return c;
     }
