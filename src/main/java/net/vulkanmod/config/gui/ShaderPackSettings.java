@@ -62,7 +62,7 @@ public final class ShaderPackSettings {
         ShaderPackSettings[] current = new ShaderPackSettings[1];
         try {
             current[0] = read(folder, pack);
-        } catch (Exception e) {
+        } catch (Exception | OutOfMemoryError e) {
             VisualsLog.error("Could not read the options of shader pack " + pack, e);
             return null;
         }
@@ -71,7 +71,7 @@ public final class ShaderPackSettings {
             //read again on each build (after Apply), so the pages show the values as written
             try {
                 current[0] = read(folder, pack);
-            } catch (Exception e) {
+            } catch (Exception | OutOfMemoryError e) {
                 VisualsLog.error("Could not read the options of shader pack " + pack, e);
             }
             return current[0].pages();

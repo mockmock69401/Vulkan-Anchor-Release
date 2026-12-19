@@ -688,7 +688,7 @@ public class GlTexture {
         if (format == GL11.GL_RGB && rgba8Image) {
             src = GlUtil.RGBtoRGBA_buffer(pixels);
         } else if (format == GL30.GL_BGRA && rgba8Image) {
-            src = GlUtil.BGRAtoRGBA_buffer(pixels);
+            src = GlUtil.BGRAtoRGBA_buffer(pixels, type);
         } else {
             src = pixels;
         }

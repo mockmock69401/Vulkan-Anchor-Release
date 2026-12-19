@@ -4,6 +4,7 @@ import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.shader.SPIRVUtils;
 import org.apache.commons.lang3.Validate;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
@@ -30,7 +31,8 @@ public abstract class GlUtil {
         int outSize = in.remaining() * 4 / 3;
         ByteBuffer out = MemoryUtil.memAlloc(outSize);
 
-        int j = 0;
+        //2026-12-19 (audit): from the buffer's position (a PBO offset sets it), as the unconverted upload reads it
+        int j = in.position();
         for (int i = 0; i < outSize; i+=4, j+=3) {
             out.put(i, in.get(j));
             out.put(i + 1, in.get(j + 1));
@@ -41,7 +43,12 @@ public abstract class GlUtil {
         return out;
     }
 
-    public static ByteBuffer BGRAtoRGBA_buffer(ByteBuffer in) {
+    /**
+     * GL_BGRA pixels of this GL type as RGBA8, from the buffer's position. 2026-12-19 (audit): GL_UNSIGNED_INT_8_8_8_8 holds A R G B in
+     * memory, GL_UNSIGNED_BYTE and GL_UNSIGNED_INT_8_8_8_8_REV hold B G R A; all were read as the first, so the usual two came out with
+     * their channels turned.
+     */
+    public static ByteBuffer BGRAtoRGBA_buffer(ByteBuffer in, int type) {
         Validate.isTrue(in.remaining() % 4 == 0, "Unexpected buffer stride");
 
         int outSize = in.remaining();
@@ -49,12 +56,14 @@ public abstract class GlUtil {
 
         long ptr = MemoryUtil.memAddress0(out);
 
-        long srcPtr = MemoryUtil.memAddress0(in);
+        long srcPtr = MemoryUtil.memAddress(in);
+        boolean alphaFirst = type == GL12.GL_UNSIGNED_INT_8_8_8_8;
 
         for (int i = 0; i < outSize ; i += 4) {
             int color = MemoryUtil.memGetInt(srcPtr + i);
 
-            color = (color << 24) & 0xFF000000 | (color >> 8) & 0xFFFFFF;
+            color = alphaFirst ? Integer.rotateRight(color, 8)
+                    : color & 0xFF00FF00 | (color >> 16) & 0xFF | (color & 0xFF) << 16;
 
             MemoryUtil.memPutInt(ptr + i, color);
         }

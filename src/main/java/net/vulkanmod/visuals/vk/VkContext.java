@@ -71,6 +71,10 @@ public final class VkContext {
         return DeviceManager.deviceProperties.limits().maxImageDimension2D();
     }
 
+    public static int maxImageDimension3D() {
+        return DeviceManager.deviceProperties.limits().maxImageDimension3D();
+    }
+
     public static long maxDrawIndirectCount() {
         return DeviceManager.deviceProperties.limits().maxDrawIndirectCount() & 0xFFFFFFFFL;
     }

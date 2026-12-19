@@ -31,6 +31,11 @@ public final class PackPreprocessor {
     private static final Pattern BUFFER_CONST = Pattern.compile(
             "const\\s+(?:bool|vec4)\\s+(\\w+(?:Clear|ClearColor|MipmapEnabled))\\s*=\\s*([^;\\n]+?)\\s*;");
     private static final int MAX_INCLUDE_DEPTH = 32;
+    /**
+     * 2026-12-19 (audit): the most characters one stage may read through its includes, each file counted every time it is included. A
+     * chain of small files that each include the next twice doubles at every level and filled the heap within the depth limit.
+     */
+    static final long MAX_EXPANDED_CHARS = 32L << 20;
 
     /** The render stages packs compare {@code renderStage} with, each its index (spec 5.4). */
     public static final String[] RENDER_STAGES = {
@@ -103,12 +108,16 @@ public final class PackPreprocessor {
 
     /** The stage file at {@code path}, its includes expanded and its directive comments kept as pragmas, not yet preprocessed. */
     public static String expand(ShaderPack pack, String path) throws PackException {
-        return expand(pack, ShaderPack.normalise(path), 0);
+        return expand(pack, ShaderPack.normalise(path), 0, new long[]{MAX_EXPANDED_CHARS});
     }
 
-    private static String expand(ShaderPack pack, String path, int depth) throws PackException {
+    /** @param left the characters the stage may still read, counted down here. */
+    private static String expand(ShaderPack pack, String path, int depth, long[] left) throws PackException {
         if (depth > MAX_INCLUDE_DEPTH) throw new PackException("#include nested deeper than " + MAX_INCLUDE_DEPTH + " at " + path);
         String text = pack.read(path).orElseThrow(() -> new PackException("missing file " + path));
+        // One more for the file itself, so empty files count too
+        left[0] -= text.length() + 1L;
+        if (left[0] < 0) throw new PackException("the includes expand to more than " + (MAX_EXPANDED_CHARS >> 20) + " million characters at " + path);
         text = commentsToPragmas(text.replace("\r\n", "\n").replace('\r', '\n'));
         String folder = path.contains("/") ? path.substring(0, path.lastIndexOf('/') + 1) : "";
         Matcher m = INCLUDE.matcher(text);
@@ -118,7 +127,7 @@ public final class PackPreprocessor {
             out.append(text, last, m.start());
             String target = m.group(1);
             String resolved = ShaderPack.normalise(target.startsWith("/") ? target : folder + target);
-            out.append(expand(pack, resolved, depth + 1));
+            out.append(expand(pack, resolved, depth + 1, left));
             last = m.end();
         }
         out.append(text, last, text.length());

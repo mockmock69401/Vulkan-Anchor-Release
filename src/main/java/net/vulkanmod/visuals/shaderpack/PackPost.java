@@ -832,6 +832,12 @@ public final class PackPost {
      */
     private void loadTextures(ShaderPack pack, PackProperties properties) {
         this.pendingTextures = PackTextures.load(pack, properties, PackPost::gameResource, this.notes);
+        int max2D = VkContext.maxImageDimension2D(), max3D = VkContext.maxImageDimension3D();
+        this.pendingTextures.removeIf(t -> {
+            if (PackTextures.fits(t, max2D, max3D)) return false;
+            this.notes.add("texture " + t + " is larger than this device takes (" + (t.is3D() ? max3D : max2D) + " a side)");
+            return true;
+        });
         if (this.pendingTextures.stream().noneMatch(t -> t.sampler().equals("noisetex"))) {
             int size = 256;
             java.util.Random random = new java.util.Random(0x5eed);

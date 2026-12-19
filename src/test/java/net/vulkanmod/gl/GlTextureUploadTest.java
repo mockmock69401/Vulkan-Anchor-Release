@@ -33,4 +33,29 @@ class GlTextureUploadTest {
         assertFalse(s.contains("uploadSubTextureAsync(0, width, height"));
         assertFalse(s.contains("getByteBuffer(width, height, boundTexture.vulkanImage.formatSize"));
     }
+
+    // 2026-12-19 (audit): each BGRA type has its own order in memory, and a PBO offset is the buffer's position
+    @Test
+    void bgraPixelsBecomeRgbaByTheirTypeAndFromTheBuffersPosition() {
+        java.nio.ByteBuffer in = org.lwjgl.system.MemoryUtil.memAlloc(8);
+        try {
+            in.put(new byte[]{9, 9, 9, 9, 1, 2, 3, 4}).position(4);
+            assertEquals(java.util.List.of(3, 2, 1, 4), converted(GlUtil.BGRAtoRGBA_buffer(in, GL11.GL_UNSIGNED_BYTE)), "B G R A");
+            assertEquals(java.util.List.of(3, 2, 1, 4), converted(GlUtil.BGRAtoRGBA_buffer(in, GL12.GL_UNSIGNED_INT_8_8_8_8_REV)), "B G R A");
+            assertEquals(java.util.List.of(2, 3, 4, 1), converted(GlUtil.BGRAtoRGBA_buffer(in, GL12.GL_UNSIGNED_INT_8_8_8_8)), "A R G B");
+            in.position(5);
+            assertEquals(java.util.List.of(2, 3, 4, 255), converted(GlUtil.RGBtoRGBA_buffer(in)));
+        } finally {
+            org.lwjgl.system.MemoryUtil.memFree(in);
+        }
+    }
+
+    private static java.util.List<Integer> converted(java.nio.ByteBuffer out) {
+        try {
+            assertEquals(4, out.remaining());
+            return java.util.List.of(out.get(0) & 0xFF, out.get(1) & 0xFF, out.get(2) & 0xFF, out.get(3) & 0xFF);
+        } finally {
+            org.lwjgl.system.MemoryUtil.memFree(out);
+        }
+    }
 }
