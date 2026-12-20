@@ -113,6 +113,8 @@ public class BlockRenderer {
         FoliageMarker.setFire(FoliageMarker.isFire(blockState));
         //The visuals (2026-10-29): whether it is polished or metal, for the sun's highlight and the block reflections
         FoliageMarker.setSmooth(FoliageMarker.smoothKind(blockState));
+        //2026-12-20: a snow block that holds a plant is snow only where it draws snow's texture
+        FoliageMarker.setSnowSprite(FoliageMarker.snowSprite(blockState));
         //The visuals (wind): whether its vertices sway, and how (session 20: a hanging block by its depth below its anchor)
         FoliageMarker.setSwayAt(resources.region, blockPos, blockState);
     }

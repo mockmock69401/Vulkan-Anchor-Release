@@ -112,6 +112,8 @@ const float SUN_HALF_SIZE = 0.084;
 const float MOON_HALF_SIZE = 0.06;
 //The edge is smoothed over this much either side (about 2 pixels at 1440p, FOV 70)
 const float DISC_EDGE = 0.002;
+//2026-12-20: at most this share of a round disc's radius, so that a sun of about the real size (a few pixels) stays a disc and not a blur
+const float DISC_EDGE_SHARE = 0.25;
 //The moon's brightness (scene units) and tint (normalised to luminance 1 in moonRadiance)
 const float MOON_DISC_LUMINANCE = 0.6;
 //Rain hides the discs: they fade by DISC_RAIN_HIDE times the overcast share (Atmosphere.sunLight.w, which is W4's RAIN_GREY 0.8 in
@@ -125,7 +127,13 @@ const float MOON_BLUE = 1.12;
 const float GLINT_POWER = 800.0;
 const float GLINT_PEAK = 0.5;
 
-//2026-11-09 (session 5): the discs' plane. dir in the gnomonic plane facing centre: x along the sun's rotation axis (world z), y along
+//2026-12-20 (the sun's path by latitude and season, SunOrbit): the axis the sky turns about (world, unit): world z on vanilla's path, a
+// shader with the atmosphere's slots defines it from them (the composite and the reflection: atmosphereMoonTint.w, its y)
+#ifndef SKY_AXIS
+#define SKY_AXIS vec3(0.0, 0.0, 1.0)
+#endif
+
+//2026-11-09 (session 5): the discs' plane. dir in the gnomonic plane facing centre: x along the sun's rotation axis (SKY_AXIS), y along
 // its path (uv; vanilla's square has its edges along these). False behind the disc's hemisphere
 bool discPlane(vec3 dir, vec3 centre, out vec2 uv) {
     uv = vec2(0.0);
@@ -133,7 +141,8 @@ bool discPlane(vec3 dir, vec3 centre, out vec2 uv) {
     if (!(c > 0.0)) {
         return false;
     }
-    vec3 axis = vec3(0.0, 0.0, 1.0) - centre*centre.z;
+    vec3 pole = SKY_AXIS;
+    vec3 axis = pole - centre*dot(pole, centre);
     float al = length(axis);
     axis = al > 0.0001 ? axis/al : vec3(1.0, 0.0, 0.0);
     vec3 side = cross(axis, centre);
@@ -142,7 +151,7 @@ bool discPlane(vec3 dir, vec3 centre, out vec2 uv) {
 }
 
 //How much of direction dir lies inside the square disc of half size h facing centre (0..1, soft edge). The square's edges are
-// vanilla's: one pair along the sun's rotation axis (world z), the other along its path
+// vanilla's: one pair along the sun's rotation axis (SKY_AXIS), the other along its path
 float discCover(vec3 dir, vec3 centre, float h) {
     vec2 uv;
     if (!discPlane(dir, centre, uv)) {
@@ -159,8 +168,12 @@ float discCover(vec3 dir, vec3 centre, float h) {
 // circle inside vanilla's square (radius 0.084) and the round moon vanilla's moon art (0.046); then came a smaller sun and a
 // somewhat bigger moon by default: SUN_ROUND_RADIUS and MOON_ROUND_RADIUS are those defaults (100%)
 const float CELESTIAL_ROUND = 1.0;
-const float SUN_ROUND_RADIUS = 0.06;
-const float MOON_ROUND_RADIUS = 0.056;
+//2026-12-20: they were 0.06
+// and 0.056, 13 and 12 times the real ones. Then, shown the real sun (0.53 degrees across, a mean angular diameter of 32 arc minutes) and
+// a moon of 1.3 degrees:: the sun is twice the real one (1.07 degrees), the moon, really about the same, 3.8 times
+// (1.95 degrees), so that its face and its phase can be read. 2026-12-20: the sun 2.66 degrees, 5 times the real one, the moon 3.51
+const float SUN_ROUND_RADIUS = 0.02325;
+const float MOON_ROUND_RADIUS = 0.0306;
 //The round sun keeps the light of session 5's disc (radius SUN_FLUX_RADIUS) whatever its size: a smaller disc is brighter by the area
 // ratio (at most SUN_BRIGHTNESS_MAX times), so the light shafts and the bloom it feeds keep their strength
 const float SUN_FLUX_RADIUS = 0.084;
@@ -229,9 +242,10 @@ const float MOON_LIMB = 0.985;
 // soft edge past the limb reads its outermost ring, which drew radial streaks at a zoomed terminator; this level is smooth along it
 const float MOON_EDGE_LOD = 5.0;
 
-//2026-12-13: a point of the disc plane (discPlane: x along world z, the south; y along the path, the way the moon moves) in the face's
+//2026-12-13: a point of the disc plane (discPlane: x along the sky's axis, its south pole; y along the path, the way the moon moves) in the face's
 // frame (moonShape: lunar east -x, north -y): lunar east-west along the path, east of the face toward the way the moon moves (west on
-// the sky, as seen from the northern hemisphere) and lunar north toward world -z (the north)
+// the sky, as seen from the northern hemisphere) and lunar north toward the sky's north pole (world -z on vanilla's path; upside down south
+// of the equator, as it is there)
 vec2 moonFaceFrame(vec2 uv) {
     return vec2(-uv.y, uv.x);
 }
@@ -265,14 +279,18 @@ float moonScale(vec4 celestial) {
     return celestial.w > 0.0 ? celestial.w : 1.0;
 }
 
-//The sun disc's half extent (tangent of the half angle): the square's half size, or the round sun's radius at its size
+//The half extent (tangent of the half angle) of what the sun's open share looks at (sunopen.glsl): the square's half size, or the round
+// sun's radius at its size. 2026-12-20: at least SUN_OPEN_EXTENT, the round sun's radius until then: the share dims the glow around the
+// sun, which is that wide whatever the disc's size, and over the small sun's few pixels it would switch at a block's edge
+const float SUN_OPEN_EXTENT = 0.06;
 float sunExtent(vec4 celestial) {
-    return celestialRound(celestial) ? SUN_ROUND_RADIUS*sunScale(celestial) : SUN_HALF_SIZE;
+    return celestialRound(celestial) ? max(SUN_ROUND_RADIUS*sunScale(celestial), SUN_OPEN_EXTENT) : SUN_HALF_SIZE;
 }
 
 //The round disc of radius r in the plane (soft edge)
 float roundCover(vec2 uv, float r) {
-    return 1.0 - smoothstep(r - DISC_EDGE, r + DISC_EDGE, length(uv));
+    float edge = min(DISC_EDGE, r*DISC_EDGE_SHARE);
+    return 1.0 - smoothstep(r - edge, r + edge, length(uv));
 }
 
 //The sun's shape along dir (0..): the square of half size SUN_HALF_SIZE (1 inside), or the round disc with limb darkening (mean 1 for

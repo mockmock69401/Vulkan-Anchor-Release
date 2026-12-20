@@ -49,6 +49,10 @@ public final class LightingMath {
     public static final int METAL_ALPHA_CODE = 246, POLISHED_ALPHA_CODE = 245;
     /** 2026-11-24: FoliageMarker.FIRE_ALPHA, a fire's quads (a light source; the Anime Nether's cel fire). */
     public static final int FIRE_ALPHA_CODE = 243;
+    /** 2026-12-20: FoliageMarker.SNOW_ALPHA in the 8-bit colour. */
+    public static final int SNOW_ALPHA_CODE = 242;
+    /** 2026-12-20: FoliageMarker.LEAVES_ALPHA in the 8-bit colour. */
+    public static final int LEAVES_ALPHA_CODE = 241;
 
     /** Whether a mark is a light source's (a block's or a fluid's). */
     public static boolean isEmissiveCode(int code) {
@@ -237,6 +241,10 @@ public final class LightingMath {
      * (DhVertexFormat.lightAttachment); lighting.comp's lodWater.
      */
     public static final int LOD_WATER_BIT = 1 << 11;
+    /** 2026-12-20: and snow's (DH's SNOW material; lighting.glsl lodSnow). */
+    public static final int LOD_SNOW_BIT = 1 << 12;
+    /** 2026-12-20: and leaves' (DH's LEAVES material; lighting.glsl lodLeaves). */
+    public static final int LOD_LEAVES_BIT = 1 << 13;
 
     public static boolean lodWater(int packed) {
         return (packed & LOD_WATER_BIT) != 0;

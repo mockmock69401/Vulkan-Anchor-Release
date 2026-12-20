@@ -343,7 +343,9 @@ class WaterTest {
         float diag = WaterMath.sunShape(offDisc(sun, 0.7f * h / (float) Math.sqrt(2), 0.7f * h / (float) Math.sqrt(2)), sun, cel);
         assertEquals(axis, diag, 1e-3f, "round");
         float centre = WaterMath.sunShape(sun, sun, cel), rim = WaterMath.sunShape(offDisc(sun, 0.97f * h, 0), sun, cel);
-        float flux = WaterMath.SUN_FLUX_RADIUS * WaterMath.SUN_FLUX_RADIUS / (h * h);
+        float flux = WaterMath.sunFlux(h);
+        assertEquals(0.084f * 0.084f / (h * h), flux, 1e-3f, "session 5's light");
+        assertEquals(WaterMath.SUN_BRIGHTNESS_MAX, WaterMath.sunFlux(h / 2), 0, "a smaller sun is at the brightness cap");
         assertEquals(flux / (1 - WaterMath.SUN_LIMB_DARKENING / 3), centre, 1e-3f, "the limb-darkened middle (brighter than session 5's bigger disc by the area ratio)");
         assertTrue(rim < 0.7f * centre && rim > 0, "a darker rim: " + rim);
         assertTrue(lum(WaterMath.sunDisc(a, offDisc(sun, 0.97f * h, 0), cel)) > AtmosphereMath.SHAFT_THRESHOLD * 2, "the shafts see the rim");
@@ -486,20 +488,23 @@ class WaterTest {
      */
     @Test
     void theRoundSunAndMoonTakeTheirSize() {
-        assertTrue(WaterMath.SUN_ROUND_RADIUS < 0.084f && WaterMath.MOON_ROUND_RADIUS > 0.046f, "a smaller sun and a bigger moon than session 5's by default");
+        //2026-12-20: the sun 32 arc minutes across times 2, the moon 31 times 3.8; 2026-12-20: 2.5 and 1.8 times that
+        assertEquals(32 * 2 * 2.5, 2 * 60 * Math.toDegrees(Math.atan(WaterMath.SUN_ROUND_RADIUS)), 0.5);
+        assertEquals(31 * 3.8 * 1.8, 2 * 60 * Math.toDegrees(Math.atan(WaterMath.MOON_ROUND_RADIUS)), 2);
         Atmosphere a = atmosphere(NOON, 0, true), night = atmosphere(MIDNIGHT, 0, true);
         float[] sun = a.sun(), moon = {-night.sun()[0], -night.sun()[1], -night.sun()[2]};
-        for (float size : new float[]{0.5f, 1, 1.5f, 2}) {
+        for (float size : new float[]{0.5f, 1, 2.6f, 3.7f}) {
             float[] cel = {WaterMath.CELESTIAL_ROUND, 0, size, size};
             float rs = WaterMath.SUN_ROUND_RADIUS * size, rm = WaterMath.MOON_ROUND_RADIUS * size;
-            assertTrue(WaterMath.sunShape(offDisc(sun, 0.9f * rs, 0), sun, cel) > 0 && WaterMath.sunShape(offDisc(sun, 1.1f * rs, 0), sun, cel) == 0, "sun " + size);
-            assertTrue(WaterMath.moonShape(offDisc(moon, 0, 0.9f * rm), moon, cel) > 0 && WaterMath.moonShape(offDisc(moon, 0, 1.1f * rm), moon, cel) == 0, "moon " + size);
-            //The sun's light (its shape summed over the plane) is the same at every size
-            double flux = 0, step = WaterMath.SUN_ROUND_RADIUS / 40;
-            for (double u = -0.25; u <= 0.25; u += step) {
-                for (double v = -0.25; v <= 0.25; v += step) flux += WaterMath.sunShape(offDisc(sun, (float) u, (float) v), sun, cel) * step * step;
+            assertTrue(WaterMath.sunShape(offDisc(sun, 0.9f * rs, 0), sun, cel) > 0 && WaterMath.sunShape(offDisc(sun, 1.3f * rs, 0), sun, cel) == 0, "sun " + size);
+            assertTrue(WaterMath.moonShape(offDisc(moon, 0, 0.9f * rm), moon, cel) > 0 && WaterMath.moonShape(offDisc(moon, 0, 1.3f * rm), moon, cel) == 0, "moon " + size);
+            //The sun's light (its shape summed over the plane) is the same at every size down to the brightness cap
+            double flux = 0, step = rs / 40, reach = 1.5 * rs;
+            for (double u = -reach; u <= reach; u += step) {
+                for (double v = -reach; v <= reach; v += step) flux += WaterMath.sunShape(offDisc(sun, (float) u, (float) v), sun, cel) * step * step;
             }
-            double session5 = Math.PI * WaterMath.SUN_FLUX_RADIUS * WaterMath.SUN_FLUX_RADIUS;
+            double session5 = Math.PI * rs * rs * WaterMath.sunFlux(rs);
+            if (size >= 1) assertEquals(Math.PI * WaterMath.SUN_FLUX_RADIUS * WaterMath.SUN_FLUX_RADIUS, session5, 1e-4);
             assertEquals(1, flux / session5, 0.03, "the sun's light at size " + size);
             //The moon's face scales with it: the same face point is the same brightness
             float[] base = {WaterMath.CELESTIAL_ROUND, 2, 1, 1};
@@ -848,13 +853,13 @@ class WaterTest {
         float discU = WaterMath.SUN_HALF_SIZE * 0.5f * proj.m00();
         assertEquals(0.5f + WaterMath.SUN_OPEN_TAP * discU, ahead[5][0], 1e-6f, "within the disc");
         assertTrue(WaterMath.SUN_OPEN_TAP < 1);
-        //2026-11-11: the round sun's taps follow its size (sunExtent), the square's stay vanilla's
-        float[] half = {WaterMath.CELESTIAL_ROUND, 0, 0.5f, 1};
-        assertEquals(WaterMath.SUN_ROUND_RADIUS * 0.5f, WaterMath.sunExtent(half), 1e-7f);
+        //2026-11-11: the round sun's taps follow its size (sunExtent), the square's stay vanilla's; 2026-12-20: at least SUN_OPEN_EXTENT
+        float[] big = {WaterMath.CELESTIAL_ROUND, 0, 4, 1};
+        assertEquals(WaterMath.SUN_ROUND_RADIUS * 4, WaterMath.sunExtent(big), 1e-7f);
         assertEquals(WaterMath.SUN_HALF_SIZE, WaterMath.sunExtent(new float[]{0, 0, 0.5f, 1}), 0, "the square: vanilla's size");
-        assertEquals(WaterMath.SUN_ROUND_RADIUS, WaterMath.sunExtent(round(0)), 0, "an unwritten size is 100%");
-        float[][] small = WaterMath.sunOpenTaps(proj, new float[]{0, 0, -1}, WaterMath.sunExtent(half));
-        assertEquals(0.5f + WaterMath.SUN_OPEN_TAP * WaterMath.SUN_ROUND_RADIUS * 0.5f * 0.5f * proj.m00(), small[5][0], 1e-6f, "within the smaller disc");
+        assertEquals(WaterMath.SUN_OPEN_EXTENT, WaterMath.sunExtent(round(0)), 0, "a small sun: the glow's extent, so it does not switch at an edge");
+        float[][] wide = WaterMath.sunOpenTaps(proj, new float[]{0, 0, -1}, WaterMath.sunExtent(big));
+        assertEquals(0.5f + WaterMath.SUN_OPEN_TAP * WaterMath.SUN_ROUND_RADIUS * 4 * 0.5f * proj.m00(), wide[5][0], 1e-6f, "within the disc");
         assertEquals(1, WaterMath.sunOpenShare(proj, new float[]{0, 0, 1}, WaterMath.SUN_HALF_SIZE, t -> false), 0, "behind the camera");
         assertEquals(0, WaterMath.sunOpenShare(proj, new float[]{0, 0, -1}, WaterMath.SUN_HALF_SIZE, t -> false), 0, "hidden");
         assertEquals(1, WaterMath.sunOpenShare(proj, new float[]{0, 0, -1}, WaterMath.SUN_HALF_SIZE, t -> true), 0, "open");
@@ -1125,7 +1130,8 @@ class WaterTest {
     // ---- the mirror ----
 
     /** Java-only tuning values: not shader consts. */
-    private static final Set<String> JAVA_ONLY = Set.of("WATER_NIGHT_AMBIENT", "WATER_DAY_AMBIENT", "WATER_SURFACE_ALPHA", "RAIN_SPEED", "OCTAVES");
+    private static final Set<String> JAVA_ONLY = Set.of("WATER_NIGHT_AMBIENT", "WATER_DAY_AMBIENT", "WATER_SURFACE_ALPHA", "RAIN_SPEED", "OCTAVES",
+            "MOON_BEAM_EXTENT", "MOON_FACE_MEAN");
 
     @Test
     void everyShaderConstantEqualsTheMirrorsField() throws Exception {

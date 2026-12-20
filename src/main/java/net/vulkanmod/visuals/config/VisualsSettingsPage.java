@@ -408,7 +408,7 @@ public final class VisualsSettingsPage {
             //2026-10-29: turning a generator on no longer sets the frame limit to 60
             case SWITCH -> new SwitchOption(name, v -> VisualsOptionLayout.set(config(), item, v ? 1 : 0),
                     () -> VisualsOptionLayout.get(config(), item) != 0);
-            case PERCENT -> new RangeOption(name, item.min(), item.max(), 1, v -> Component.literal(v + "%"),
+            case PERCENT -> new RangeOption(name, item.min(), item.max(), item.step(), v -> Component.literal(v + "%"),
                     v -> VisualsOptionLayout.set(config(), item, v), () -> VisualsOptionLayout.get(config(), item));
             case BLOCKS -> new RangeOption(name, item.min(), item.max(), 1, v -> Component.literal(Integer.toString(v)),
                     v -> VisualsOptionLayout.set(config(), item, v), () -> VisualsOptionLayout.get(config(), item));

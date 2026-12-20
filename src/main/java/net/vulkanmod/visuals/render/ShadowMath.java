@@ -187,10 +187,14 @@ public final class ShadowMath {
     private ShadowMath() {
     }
 
-    /** Looking along -toSun, so the sun is behind (+z); the sun turns about z (SunMath.sunDirection has z = 0), so up = z is never parallel. */
+    /**
+     * Looking along -toSun, so the sun is behind (+z). Up is the axis the sky turns about (world z on vanilla's path; 2026-12-20: SunOrbit's),
+     * so the sun's turn slides the world along the maps' x alone (the wide maps above), and it is never parallel: the sun stays within its
+     * declination of a right angle to it.
+     */
     public static Matrix4f lightView(Vector3fc toSun) {
-        Vector3f d = new Vector3f(toSun).normalize();
-        return new Matrix4f().setLookAlong(-d.x, -d.y, -d.z, 0, 0, 1);
+        Vector3f d = new Vector3f(toSun).normalize(), up = SunOrbit.current().axis();
+        return new Matrix4f().setLookAlong(-d.x, -d.y, -d.z, up.x, up.y, up.z);
     }
 
     public static Cascade cascade(Vector3fc toSun, double cameraX, double cameraY, double cameraZ, float radius) {
@@ -212,6 +216,20 @@ public final class ShadowMath {
         float dv = (float) (v - Math.floor(v / texelV) * texelV);
         Matrix4f projection = new Matrix4f().setOrtho(-radius - du, radius - du, -radius - dv, radius - dv, -(radius + DEPTH_MARGIN), radius, true);
         return new Cascade(projection, view, radius, texel, 2 * radius + DEPTH_MARGIN, cameraX, cameraY, cameraZ);
+    }
+
+    /**
+     * 2026-12-20: how far (degrees) the sun may leave the direction a step's map was drawn for before the map is drawn again: as the path moves
+     * over to another season or latitude (OrbitSlide, at most about 6 degrees a second) the steps of the day alone would hold the old one, and
+     * the shadows would lag and jump. The far map's are coarser and cost more. On a path at rest the direction of a step never changes.
+     */
+    public static final float NEAR_MAX_TURN = 0.1f, FAR_MAX_TURN = 0.5f;
+
+    /** Whether the light now stands more than degrees off the direction a map was drawn for (its view's z). */
+    public static boolean turned(Cascade drawn, Vector3fc toLight, float degrees) {
+        float dx = drawn.view().m02() - toLight.x(), dy = drawn.view().m12() - toLight.y(), dz = drawn.view().m22() - toLight.z();
+        float far = (float) Math.toRadians(degrees);
+        return dx * dx + dy * dy + dz * dz > far * far;
     }
 
     /** Sun-step crossfade (2026-10-16): whether the camera moved more than maxMove blocks since a map was drawn (its reach). */

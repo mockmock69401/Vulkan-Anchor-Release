@@ -97,7 +97,7 @@ class HalfResEffectsTest {
         String copy = Files.readString(Path.of("src/main/resources/assets/vulkanmod/visuals/shaders/post/scene_copy.comp")).replace("\r\n", "\n");
         assertTrue(copy.contains("const float AURORA_CLOUD_HIDDEN = 0.995;"));
         assertTrue(copy.contains("        vec4 cloud = farClouds(a, dir, HAZE_MAX_DISTANCE, p);\n        if (cloud.a < AURORA_CLOUD_HIDDEN) {\n"
-                + "            sky += auroraScreen(dir, p);\n        }\n        return vec4((sky*(1.0 - cloud.a) + cloud.rgb)*underwaterExposure(), 0.0);"));
+                + "            sky += auroraScreen(dir, p);\n        }\n        return vec4((sky*(1.0 - cloud.a) + cloud.rgb)*underwaterExposure(), SKY_OPEN_MARK*clamp(1.0 - cloud.a, 0.0, 1.0));"));
         assertTrue(copy.contains("if (!scene && auroraParams.x > 0.0 && halfParams.y > 0.5 && m.z < AURORA_CLOUD_HIDDEN) {"), "the half-size pass too");
     }
 

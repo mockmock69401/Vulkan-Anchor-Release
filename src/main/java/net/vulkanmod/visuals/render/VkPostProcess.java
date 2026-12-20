@@ -56,6 +56,8 @@ public final class VkPostProcess {
             VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
     // Compute: the written image at 0, the read one at 1, the main depth at 2 (copy, shaft mask, lighting), the LOD depth at 3 (copy,
     // lighting); the copy also reads the (blurred) lighting at 4 (P7d), the blur reads the lighting at 1 and writes at 0 with no loose uniforms; the copy's and the lighting's loose uniform block is set 1 binding 0. post_final.frag: the scene at 0, the bloom at 1, the shafts at 2; the lighting also reads vanilla's depth copies at 5 (before its translucent terrain) and 6 (after), the LOD opaque depth at 7 (P7e-1); the reflection pass writes at 0 and reads the lit scene at 1 and the depths at 2, 3 (P7e-2); the copy reads the cloud map at 5, the reflection at 4 (P7h); the lighting reads the sun's cascades at 8 and 9 (P7j); P7l: the lighting writes the sun visibility at 1; the copy reads the light volume at 6, 7, the lightmap at 8, the sun visibility at 9, the LOD light at 10; the reflection the volume at 5, 6, the sun visibility at 7, the LOD light at 8
+    /** shafts.comp MASK: the composite's alpha. */
+    private static final int SHAFT_MARK = 3;
     private static final int DST = 0, SRC = 1, MAIN_DEPTH = 2, LOD_DEPTH = 3, LIGHTING = 4,
     BEFORE_TRANSLUCENT = 5, AFTER_TRANSLUCENT = 6, LOD_OPAQUE = 7, LOOSE_UNIFORMS = 0, FINAL_SCENE = 0, FINAL_BLOOM = 1, FINAL_SHAFTS = 2,
     COPY_CLOUD_MAP = 5, REFLECTION_CLOUD_MAP = 4, SHADOW_NEAR = 8, SHADOW_FAR = 9,
@@ -1158,6 +1160,16 @@ public final class VkPostProcess {
             float[] climate = this.wetClimateRead ? WetClimate.params() : new float[4];
             this.copyUniforms.putVec4(WetClimateMap.SLOT, climate[0], climate[1], climate[2], climate[3]);
         }
+        //2026-12-20: the sparkling snow (SnowSparkleMath), by the settings of the dimension's look
+        if (this.copyUniforms.has(SnowSparkleMath.SLOT)) {
+            net.minecraft.world.phys.Vec3 at = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+            float[] snow = SnowSparkleMath.params(DimensionSkies.current().snowSparkle, at.x, at.y, at.z);
+            this.copyUniforms.putVec4(SnowSparkleMath.SLOT, snow[0], snow[1], snow[2], snow[3]);
+        }
+        //2026-12-20: the leaves' and plants' least light in the shade (FoliageLightMath), likewise
+        if (this.copyUniforms.has(FoliageLightMath.SLOT)) {
+            this.copyUniforms.putVec4(FoliageLightMath.SLOT, FoliageLightMath.strength(DimensionSkies.current().foliageLight), 0, 0, 0);
+        }
         if (this.copyUniformBuffer != null) upload.upload(this.copyUniformBuffer, 0, this.copyUniforms.buffer());
         lighting.writeLighting(this.lightingUniforms, light.terrain());
         shadow.write(this.lightingUniforms);
@@ -1606,8 +1618,10 @@ public final class VkPostProcess {
         }
         this.shaftMaskImage.transitionFromUndefined(cmd, VK_IMAGE_LAYOUT_GENERAL, COMPUTE_AND_FRAGMENT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_ACCESS_SHADER_WRITE_BIT);
+        //2026-12-20: the composite's alpha (how much of the sky the far clouds leave): the lit scene's when the reflections wrote the scene
+        VkImage2D mark = this.reflectionOn && this.sceneLit.layout() == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL ? this.sceneLit : this.scene;
         this.shaftMask.dispatchWithPush(cmd, new VkBindings().storageImage(DST, this.shaftMaskImage.view()).sampled(SRC, this.scene, this.nearest)
-                        .sampledView(MAIN_DEPTH, mainDepthView, this.nearest), this.shaftMaskUniforms.buffer(),
+                        .sampledView(MAIN_DEPTH, mainDepthView, this.nearest).sampled(SHAFT_MARK, mark, this.nearest), this.shaftMaskUniforms.buffer(),
                 groups(this.shaftMaskImage.width), groups(this.shaftMaskImage.height), 1);
         toRead(cmd, this.shaftMaskImage);
         this.shaftImage.transitionFromUndefined(cmd, VK_IMAGE_LAYOUT_GENERAL, COMPUTE_AND_FRAGMENT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,

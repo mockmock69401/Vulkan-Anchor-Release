@@ -539,9 +539,13 @@ class AtmosphereTest {
         float[] params = shaftParams(v);
         assertArrayEquals(new float[]{0.5f, 0.5f}, new float[]{params[0], params[1]}, 1e-4f);
         assertEquals(AtmosphereUniforms.MOON_SHAFT_WINDOW, params[3], 0f);
-        //2026-11-24: z is the moon's radius on screen; at FOV 70 the round moon at 100% is about 4% of the screen height
-        assertEquals(WaterMath.MOON_ROUND_RADIUS / (float) Math.tan(Math.toRadians(35)) / 2, params[2], 2e-3f);
+        //2026-11-24: z is the moon's radius on screen for the beams; 2026-12-20: at least the radius it had then, about 4% of the screen height
+        assertEquals(WaterMath.MOON_BEAM_EXTENT / (float) Math.tan(Math.toRadians(35)) / 2, params[2], 2e-3f);
         assertEquals(params[2], AtmosphereUniforms.moonScreenRadius(SETTINGS, f.invVanillaProjection()), 1e-6f);
+        //The beams come from a disc that wide with the moon's light above the threshold, by the phase's share
+        assertEquals(params[2], v.shaftDisc()[0], 0f);
+        assertTrue(v.shaftDisc()[1] > 0.2f && v.shaftDisc()[1] < WaterMath.MOON_DISC_LUMINANCE, "moon disc light " + v.shaftDisc()[1]);
+        assertEquals(0.5f * v.shaftDisc()[1], AtmosphereUniforms.compute(SETTINGS, f, SERIAL, true, false, MoonShadowMath.strength(SETTINGS.moonlight(), 2)).shaftDisc()[1], 1e-4f);
         //Without the moon strength (old callers, other dimensions) nothing changes at night
         assertEquals(0f, AtmosphereUniforms.compute(SETTINGS, f, SERIAL, true, false).shafts(), 0f);
         //Half moon: dimmer; new moon, setting 0, the moon behind the camera or far aside, the moon below the horizon: off
@@ -570,6 +574,14 @@ class AtmosphereTest {
         params = shaftParams(sun);
         assertEquals(0f, params[2], 0f);
         assertEquals(0f, params[3], 0f);
+        //2026-12-20: the small round sun's beams come from a disc as wide and as bright as the old round sun (radius 0.06, 24 x 0.084^2 / 0.06^2)
+        assertEquals(0.06f / (float) Math.tan(Math.toRadians(35)) / 2, sun.shaftDisc()[0], 2e-3f);
+        assertEquals(PostMath.SUN_DISC_LUMINANCE * 1.96f - AtmosphereMath.SHAFT_THRESHOLD, sun.shaftDisc()[1], 0.5f);
+        assertArrayEquals(new float[2], AtmosphereUniforms.compute(settings(x -> x.celestialShape = CelestialUniforms.SHAPE_SQUARE), day, SERIAL, true, false).shaftDisc(), 0f,
+                "the square sun's own pixels cast its beams");
+        float full5 = 1.25f * 1.96f * PostMath.SUN_DISC_LUMINANCE;
+        assertTrue(AtmosphereMath.SHAFT_LIGHT_MAX > full5 - AtmosphereMath.SHAFT_THRESHOLD, "the old disc's middle is not held back");
+        assertTrue(AtmosphereMath.SKY_OPEN_MARK < WaterMath.REFLECT_MARK_MIN, "a sky pixel's openness is no reflection mark");
         //The moon's threshold keeps its disc (WaterMath.MOON_DISC_LUMINANCE) and stays below the sun's
         assertTrue(AtmosphereMath.MOON_SHAFT_THRESHOLD < WaterMath.MOON_DISC_LUMINANCE);
         assertTrue(AtmosphereMath.MOON_SHAFT_THRESHOLD < AtmosphereMath.SHAFT_THRESHOLD);
@@ -718,7 +730,7 @@ class AtmosphereTest {
             assertWrites("postReflection", x -> c.write(x, CloudUniforms.REFLECTION_FIRST), reflection);
         }
         //The shafts' location 0 in both shaft programs
-        assertWrites("shafts.MASK", v::writeShafts, List.of(0));
+        assertWrites("shafts.MASK", v::writeShafts, List.of(0, AtmosphereUniforms.SHAFT_DISC));
         assertWrites("shafts.BLUR", v::writeShafts, List.of(0));
         //The reflection's copy of the block through writeBlock lands where W6 asks
         assertWrites("postReflection", x -> AtmosphereUniforms.writeBlock(x, v.block(), 4, 5, 6, 7, 9, 10, 23), List.of(4, 5, 6, 7, 9, 10, 23));

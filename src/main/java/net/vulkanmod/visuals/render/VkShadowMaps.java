@@ -202,7 +202,8 @@ public final class VkShadowMaps {
      */
     private void plan(Cascade c, boolean fresh, ShadowMath.Cascade now, float maxMove, boolean refreshDue, float radius) {
         for (int i = 0; i < 2; i++) {
-            c.valid[i] = mapValid(fresh, c.ready(i), c.drawn[i], now, maxMove);
+            c.valid[i] = mapValid(fresh, c.ready(i), c.drawn[i], now, maxMove)
+                    && !ShadowMath.turned(c.drawn[i], EndStarLight.toward(ShadowSteps.timeOf(c.step[i])), radius == ShadowMath.FAR_RADIUS ? ShadowMath.FAR_MAX_TURN : ShadowMath.NEAR_MAX_TURN);
         }
         c.sliceNow = -1;
         ShadowSteps.Draw d = ShadowSteps.plan(this.sunStep, c.step, c.valid, c.drawnSerial, refreshDue && c.slices == 1);

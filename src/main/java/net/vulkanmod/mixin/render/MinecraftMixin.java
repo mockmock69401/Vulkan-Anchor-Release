@@ -62,6 +62,8 @@ public class MinecraftMixin {
         net.vulkanmod.visuals.render.PbrAtlas.update();
         //2026-11-11 (session 12): vanilla's star buffer rebuilt when the star count or size setting changed, outside the recording too
         net.vulkanmod.visuals.render.StarSky.update();
+        //2026-12-20: this frame's sun and moon path (the language's latitude, the season mod's season), before anything asks where the sun is
+        net.vulkanmod.visuals.render.SunOrbit.update();
     }
 
     @Redirect(method = "runTick", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;clear(IZ)V"))

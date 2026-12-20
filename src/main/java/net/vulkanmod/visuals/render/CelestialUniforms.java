@@ -34,8 +34,12 @@ public final class CelestialUniforms {
     public static final int COPY_STAR_TINT = 60;
     /** The celestial shape setting's values. */
     public static final int SHAPE_SQUARE = 0, SHAPE_ROUND = 1, SHAPE_MAX = 1;
-    /** 2026-11-11 (session 10 follow-up): the round sun's and moon's size settings' range (percent; 100 = WaterMath's round radii). */
-    public static final int SIZE_MIN = 25, SIZE_MAX = 200;
+    /**
+     * 2026-11-11 (session 10 follow-up): the round sun's and moon's size settings' range (percent; 100 = WaterMath's round radii).
+     * 2026-12-20: up to the biggest sun and moon there were before the defaults shrank (whose defaults are 260 and 180), 2026-12-20: down to
+     * about half of the smallest defaults there were.
+     */
+    public static final int SIZE_MIN = 20, SUN_SIZE_MAX = 520, MOON_SIZE_MAX = 370;
     /** The aurora setting's values. */
     public static final int AURORA_OFF = 0, AURORA_END_ONLY = 1, AURORA_NIGHT_AND_END = 2, AURORA_MAX = 2;
     /** The aurora strength setting's range (percent; 100 = AuroraMath's tuning). */

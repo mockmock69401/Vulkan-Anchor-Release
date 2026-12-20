@@ -173,6 +173,8 @@ public final class AtmosphereUniforms {
      * the bright glow around it; not the night sky) within MOON_SHAFT_WINDOW screen heights of the moon (stars and aurora farther out cast none).
      */
     public static final float MOON_SHAFT_WINDOW = 0.4f;
+    /** 2026-12-20: shafts.comp MASK's slot for the round light's disc (sunShaftDisc, moonShaftDisc). */
+    public static final int SHAFT_DISC = 1;
 
     /**
      * One frame's atmosphere. block holds the struct Atmosphere (BLOCK_FLOATS floats); shafts and the sun's screen position (row 0 at
@@ -180,7 +182,7 @@ public final class AtmosphereUniforms {
      */
     public record Values(boolean lodValid, Matrix4f invVanillaProjection, Matrix4f invLodProjection, Matrix4f invView, float[] block,
                          float shafts, float[] shaftColour, float sunX, float sunY, float[] vanilla, float[] look, float[] border, boolean moonShafts,
-                         float moonRadius) {
+                         float moonRadius, float[] shaftDisc) {
         /**
          * 0 by day .. 1 at night: the sun's light fading out from SUN_FADE_HIGH to SUN_FADE_LOW sun height. Also by the sun's height under
          * an environmental fog in a dimension with sky light (ATMOSPHERE_FOG); always 0 without sky light (ATMOSPHERE_NO_SKY) and without a
@@ -261,12 +263,13 @@ public final class AtmosphereUniforms {
         }
 
         /**
-         * shafts.comp's location 0: xy the light's screen position (row 0 at the top); for the moon z the mask's threshold and w its window
+         * shafts.comp's location 1 (the mask): the round light's disc its beams come from (shaftDisc). Location 0: xy the light's screen position (row 0 at the top); for the moon z the mask's threshold and w its window
          * radius in screen heights (0, 0: the sun's AtmosphereMath.SHAFT_THRESHOLD, no window).
          */
         public void writeShafts(LooseUniformWriter w) {
             if (this.moonShafts) w.putVec4(0, this.sunX, this.sunY, this.moonRadius, MOON_SHAFT_WINDOW);
             else w.putVec4(0, this.sunX, this.sunY, 0, 0);
+            if (w.has(SHAFT_DISC)) w.putVec4(SHAFT_DISC, this.shaftDisc[0], this.shaftDisc[1], 0, 0);
         }
     }
 
@@ -311,7 +314,7 @@ public final class AtmosphereUniforms {
                                  float moonStrength, boolean noSkyLight) {
         if (frame == null || frame.serial() != serial) {
             return new Values(false, new Matrix4f(), new Matrix4f(), new Matrix4f(), new float[BLOCK_FLOATS], 0, new float[3], 0.5f, 0.5f, new float[12],
-                    new float[4], new float[3], false, 0);
+                    new float[4], new float[3], false, 0, new float[2]);
         }
         float[] block = block(settings, frame, hasSky);
         float[] look = look(settings, frame, block, noSkyLight);
@@ -321,7 +324,9 @@ public final class AtmosphereUniforms {
         float[] colour = new float[3];
         boolean moon = false;
         float moonRadius = 0;
+        float[] disc = new float[2];
         if (shafts > 0) {
+            disc = sunShaftDisc(settings, frame.invVanillaProjection(), AtmosphereMath.Atmosphere.of(block));
             float h = sunDirection(frame).y;
             float[] tint = ColourMath.sunLight(h);
             float low = (1 - clamp01(h)) * (1 - clamp01(h));
@@ -336,13 +341,14 @@ public final class AtmosphereUniforms {
                 screen = moonScreen;
                 moon = true;
                 moonRadius = moonScreenRadius(settings, frame.invVanillaProjection());
+                disc = moonShaftDisc(settings, moonRadius, AtmosphereMath.Atmosphere.of(block), moonStrength);
                 for (int i = 0; i < 3; i++) colour[i] = Math.max(0, MOON_SHAFT_TINT[i] * amount);
             }
         }
         boolean lodValid = lodSizeMatches && frame.lodDrawn();
         return new Values(lodValid, frame.invVanillaProjection(), frame.invLodProjection(), frame.invModelView(), block,
                 shafts, colour, screen[0], screen[1], vanillaColours(frame, block), look, border(lodValid, block[3], frame.skyFogEnd(),
-                block[3] == AtmosphereMath.ATMOSPHERE_SKY ? weatherFog(frame.rain(), frame.thunder(), settings.weatherFog()) : 0), moon, moonRadius);
+                block[3] == AtmosphereMath.ATMOSPHERE_SKY ? weatherFog(frame.rain(), frame.thunder(), settings.weatherFog()) : 0), moon, moonRadius, disc);
     }
 
     /** 2026-10-28: the weather fog's 1 / range per block (BORDER .w): WEATHER_FOG_RAIN x rain x the setting, thunder adding its share. */
@@ -362,6 +368,7 @@ public final class AtmosphereUniforms {
         b[0] = drawn[0];
         b[1] = drawn[1];
         b[2] = drawn[2];
+        b[SKY_AXIS] = drawn[SKY_AXIS];
         b[3] = AtmosphereMath.ATMOSPHERE_NONE;
         b[11] = drawn[11];
         noTints(b);
@@ -437,6 +444,7 @@ public final class AtmosphereUniforms {
         b[0] = sun.x;
         b[1] = sun.y;
         b[2] = sun.z;
+        b[SKY_AXIS] = SunOrbit.current().axis().y;
         float fogStrength = Math.max(0, finite(s.fogStrength()));
         float dayFade = AtmosphereMath.smoothstep(SUN_FADE_LOW, SUN_FADE_HIGH, sun.y);
         if (f.fogCoversAllRendering() || !hasSky) {
@@ -524,6 +532,12 @@ public final class AtmosphereUniforms {
 
     /** 2026-11-10 (session 8): the first float of the tints in the block (the struct's fogTint, overcastTint, moonTint). */
     public static final int TINTS = AtmosphereMath.Atmosphere.TINTS * 4;
+
+    /**
+     * 2026-12-20: the moon tint's spare w: the y of the axis the sky turns about (SunOrbit.axis: (0, y, sqrt(1 - y^2)); 0 on vanilla's path),
+     * water.glsl's SKY_AXIS: the discs' edges and the moon's face lie along the path, the stars turn about it.
+     */
+    public static final int SKY_AXIS = TINTS + 11;
 
     /** The three tints at their default (1, 1, 1, 0): the modes without a sky, and no frame, never read them, but they stay defined. */
     static void noTints(float[] b) {
@@ -673,14 +687,47 @@ public final class AtmosphereUniforms {
     /**
      * 2026-11-24: the moon's radius on screen in screen heights (shafts.comp clears the moonbeams over it): the round moon's radius at its
      * size (WaterMath.MOON_ROUND_RADIUS) or the square's half diagonal, tangents of the angle, scaled by the projection's focal length.
+     * 2026-12-20: the round moon's at least MOON_BEAM_EXTENT, its radius until it shrank, so the beams lie around it as they did.
      */
     static float moonScreenRadius(PostProcessSettings s, Matrix4f invProjection) {
         boolean round = s != null && s.celestialShape() == CelestialUniforms.SHAPE_ROUND;
         float size = s != null && s.moonSize() > 0 ? s.moonSize() : 1;
-        float extent = round ? WaterMath.MOON_ROUND_RADIUS * size : WaterMath.MOON_HALF_SIZE * (float) Math.sqrt(2);
+        float r = screenRadius(round ? Math.max(WaterMath.MOON_ROUND_RADIUS * size, WaterMath.MOON_BEAM_EXTENT)
+                : WaterMath.MOON_HALF_SIZE * (float) Math.sqrt(2), invProjection);
+        return r > 0 ? r : 0.02f;
+    }
+
+    /** A disc's radius extent (tangent of the angle) at the screen's centre, in screen heights; 0 when the projection is unknown. */
+    private static float screenRadius(float extent, Matrix4f invProjection) {
         float focal = invProjection == null ? 0 : new Matrix4f(invProjection).invert().m11();
         float r = extent * Math.abs(focal) / 2;
-        return Float.isFinite(r) && r > 0 ? r : 0.02f;
+        return Float.isFinite(r) && r > 0 ? r : 0;
+    }
+
+    /**
+     * 2026-12-20 (the round sun and moon at about their real size): shafts.comp's disc slot for the sun: the radius on screen (screen
+     * heights) and the light above the mask's threshold of the disc its beams come from: the round sun's, at least as wide as it was
+     * (WaterMath.SUN_OPEN_EXTENT), with the same light. 0, 0 for the square sun, whose own pixels cast them.
+     */
+    static float[] sunShaftDisc(PostProcessSettings s, Matrix4f invProjection, AtmosphereMath.Atmosphere a) {
+        if (s == null || s.celestialShape() != CelestialUniforms.SHAPE_ROUND) return new float[2];
+        float extent = WaterMath.sunExtent(new float[]{WaterMath.CELESTIAL_ROUND, 0, s.sunSize(), s.moonSize()});
+        float[] c = WaterMath.sunRadiance(a);
+        return shaftDisc(screenRadius(extent, invProjection),
+                PostMath.luminance(c[0], c[1], c[2]) * WaterMath.sunFlux(extent) - AtmosphereMath.SHAFT_THRESHOLD);
+    }
+
+    /** The same for the round moon: radius its radius for the beams (moonScreenRadius); its face's mean light above the threshold by the phase's share. */
+    static float[] moonShaftDisc(PostProcessSettings s, float radius, AtmosphereMath.Atmosphere a, float moonStrength) {
+        if (s == null || s.celestialShape() != CelestialUniforms.SHAPE_ROUND) return new float[2];
+        float full = MoonShadowMath.strength(s.moonlight(), 0);
+        float phase = full > 0 ? clamp01(moonStrength / full) : 0;
+        float[] c = WaterMath.moonRadiance(a);
+        return shaftDisc(radius, (PostMath.luminance(c[0], c[1], c[2]) * WaterMath.MOON_FACE_MEAN - AtmosphereMath.MOON_SHAFT_THRESHOLD) * phase);
+    }
+
+    private static float[] shaftDisc(float radius, float light) {
+        return radius > 0 && Float.isFinite(light) && light > 0 ? new float[]{radius, light} : new float[2];
     }
 
     static float moonShafts(PostProcessSettings s, AtmosphereFrame f, float[] block, float[] screen) {

@@ -12,6 +12,7 @@ import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.vulkanmod.visuals.render.StarMath;
 import net.vulkanmod.visuals.render.StarSky;
+import net.vulkanmod.visuals.render.SunOrbit;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Constant;
@@ -63,7 +64,10 @@ public abstract class LevelRendererStarsMixin {
     @Redirect(method = "renderSky", at = @At(value = "INVOKE",
             target = "Lcom/mojang/blaze3d/vertex/VertexBuffer;drawWithShader(Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lnet/minecraft/client/renderer/ShaderInstance;)V"))
     private void visuals$starDraw(VertexBuffer buffer, Matrix4f pose, Matrix4f projection, ShaderInstance shader) {
-        if (StarSky.round() && buffer == ((LevelRendererStarsInvoker) this).visuals$starBuffer()) {
+        boolean stars = buffer == ((LevelRendererStarsInvoker) this).visuals$starBuffer();
+        //2026-12-20: the pose was turned to the sun's declination too (LevelRendererSunPathMixin), which the stars do not follow
+        if (stars) pose = SunOrbit.current().starPose(pose);
+        if (StarSky.round() && stars) {
             RenderSystem.setShaderTexture(0, StarSky.roundTexture());
             buffer.drawWithShader(pose, projection, GameRenderer.getPositionTexShader());
             return;

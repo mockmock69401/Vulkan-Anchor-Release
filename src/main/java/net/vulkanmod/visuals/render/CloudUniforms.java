@@ -14,7 +14,7 @@ import net.vulkanmod.visuals.vk.LooseUniformWriter;
  * the frame's jitter phase as its fraction (0: vanilla's cell shape), w the share of the sky the cumulus may cover</li>
  * <li>CloudLight.lit (atmosphere.glsl): rgb a fully sunlit cloud's colour, scene units, vanilla's cloud colour and CLOUD_ALBEDO applied</li>
  * <li>CloudLight.ambient: rgb the sky light every cloud sample gets</li>
- * <li>CloudLight.light: xyz the direction the clouds are lit from (world, unit: the sun, the moon while the sun is down)</li>
+ * <li>CloudLight.light: xyz the direction the clouds are lit from (world, unit: the sun, the moon once the sun's light is gone: lightDirection)</li>
  * </ol>
  * The composite reads the last three as {@code CloudLight(slot14, slot15, slot16)}, the reflection as {@code CloudLight(slot16, slot17, slot18)}.
  */
@@ -109,24 +109,28 @@ public final class CloudUniforms {
             for (int i = 0; i < 3; i++) base[i] = AtmosphereUniforms.vanillaToScene(clouds.colour()[i]);
         }
         Vector3f sun = AtmosphereUniforms.sunDirection(frame);
-        boolean day = sun.y >= 0;
-        float[] tint = day ? AtmosphereUniforms.sunTint(sun.y, settings.sunsetLight()) : new float[]{1, 1, 1};
+        //2026-12-20: the
+        // clouds took the moon's light below the horizon and the sun's above it, from one frame to the next, while the sky's own sunlight
+        // is at three quarters there. They take both as the sky does: the sun's fades over SUN_FADE_LOW..SUN_FADE_HIGH, the moon's against it
+        float day = 1 - clamp01(atmosphere.night());
+        float[] tint = ShaderColours.mix(new float[]{1, 1, 1}, AtmosphereUniforms.sunTint(sun.y, settings.sunsetLight()), day);
         AtmosphereMath.Atmosphere a = styled ? atmosphere.atmosphere() : null;
         float[] zenith = styled ? AtmosphereMath.skyColour(a, new float[]{0, 1, 0}) : null;
-        float[] sunlight = styled ? (day ? a.sunLight() : a.moonLight()) : null;
+        float[] sunlight = styled ? sum(a.sunLight(), a.moonLight()) : null;
         float litGain = anime ? ANIME_LIGHT * animeBoost(sunlight, frame.rain()) : REAL_LIGHT, ambientGain = anime ? ANIME_AMBIENT : REAL_AMBIENT;
         //2026-11-10 (session 8): the picked colours (exactly 1 at the defaults): the cloud colour on both styles' light; the vanilla shape's
         // sunlit tint also takes the sky's (day, sunset, sunrise; the night sky's by night), which the realistic style's sunlight has already
         ShaderColours colours = settings.colours();
         float[] cloud = colours.tint(ShaderColours.Colour.CLOUDS);
-        float[] sky = day ? AtmosphereUniforms.sunTint(colours, sun.y, AtmosphereUniforms.morning(sun.x)) : colours.tint(ShaderColours.Colour.NIGHT_SKY);
+        float[] sky = ShaderColours.mix(colours.tint(ShaderColours.Colour.NIGHT_SKY), AtmosphereUniforms.sunTint(colours, sun.y, AtmosphereUniforms.morning(sun.x)), day);
         for (int i = 0; i < 3; i++) {
             v[8 + i] = (styled ? litGain * Math.max(sunlight[i], 0) : base[i] * CloudMath.CLOUD_ALBEDO * CLOUD_LIGHT * tint[i] * sky[i]) * cloud[i];
             v[12 + i] = (styled ? ambientGain * Math.max(zenith[i], 0) : base[i] * CloudMath.CLOUD_ALBEDO * CLOUD_AMBIENT * ColourMath.SKY_SHADE[i]) * cloud[i];
         }
-        v[16] = day ? sun.x : -sun.x;
-        v[17] = day ? sun.y : -sun.y;
-        v[18] = day ? sun.z : -sun.z;
+        Vector3f from = lightDirection(sun);
+        v[16] = from.x;
+        v[17] = from.y;
+        v[18] = from.z;
         //2026-11-15 (session 25): CloudLight.light.w the desert's clearing of the far clouds (clouds.glsl cloudColour; 0: all kept)
         float clear = BiomeSky.cloudClear();
         v[19] = clear;
@@ -167,6 +171,32 @@ public final class CloudUniforms {
             }
         }
         return new Values(on, v);
+    }
+
+    /** 2026-12-20: the moon's height from which the clouds are lit from where it is; below it the moon counts as lower, at the horizon while the sun still lights them. */
+    static final float MOON_SIDE_FULL = 0.25f;
+
+    /**
+     * The direction the clouds are lit from (world, unit): the sun's, held at the horizon while its light lasts below it (SUN_FADE_LOW),
+     * then the moon's, rising from there. A light at the horizon shades the clouds evenly (clouds.glsl CLOUD_SHADE_LEVEL), so the side
+     * they are lit from turns unseen.
+     */
+    static Vector3f lightDirection(Vector3f sun) {
+        if (sun.y >= 0) return new Vector3f(sun);
+        boolean moon = sun.y <= AtmosphereUniforms.SUN_FADE_LOW;
+        float y = moon ? -sun.y * AtmosphereMath.smoothstep(-AtmosphereUniforms.SUN_FADE_LOW, MOON_SIDE_FULL, -sun.y) : 0;
+        float level = (float) Math.sqrt(sun.x * sun.x + sun.z * sun.z);
+        if (!(level > 1e-4f)) return new Vector3f(0, 1, 0);
+        float k = (float) Math.sqrt(1 - y * y) / level * (moon ? -1 : 1);
+        return new Vector3f(sun.x * k, y, sun.z * k);
+    }
+
+    private static float[] sum(float[] a, float[] b) {
+        return new float[]{a[0] + b[0], a[1] + b[1], a[2] + b[2]};
+    }
+
+    private static float clamp01(float v) {
+        return v > 0 ? Math.min(v, 1) : 0;
     }
 
     /**

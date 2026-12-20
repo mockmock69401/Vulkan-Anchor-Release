@@ -17,16 +17,11 @@ class MoonShadowMathTest {
 
     @Test
     void theMoonIsOppositeTheSun() {
-        assertEquals(NOON, MoonShadowMath.lightTime(NOON));
-        assertEquals(0.1f, MoonShadowMath.lightTime(0.1f));
-        assertEquals(0f, MoonShadowMath.lightTime(MIDNIGHT), 1e-6f);
         for (float t : new float[]{0.26f, EVENING, MIDNIGHT, 0.6f, 0.74f}) {
             Vector3f sun = SunMath.sunDirection(t), moon = MoonShadowMath.lightDirection(t);
             assertEquals(-sun.x, moon.x, 1e-5f);
             assertEquals(-sun.y, moon.y, 1e-5f);
             assertTrue(moon.y > 0);
-            float lt = MoonShadowMath.lightTime(t);
-            assertTrue(lt >= 0 && lt < 1);
         }
     }
 
@@ -35,7 +30,7 @@ class MoonShadowMathTest {
         for (float t = -0.24f; t <= 0.24f; t += 0.01f) {
             float day = (t + 1) % 1;
             assertEquals(SunMath.dayFactor(SunMath.sunDirection(day).y, 0.3f), MoonShadowMath.weight(day, 0.3f, 1), 0);
-            assertEquals(MoonShadowMath.lightTime(day), day);
+            assertEquals(SunMath.sunDirection(day), MoonShadowMath.lightDirection(day));
         }
     }
 
@@ -80,7 +75,7 @@ class MoonShadowMathTest {
         assertNull(ShadowFrame.of(1, true, true, MIDNIGHT, 1, 1, 0, 64, 0, 0, FULL_MOON));
         ShadowFrame f = ShadowFrame.of(1, true, true, EVENING, 0, 1, 0, 64, 0, 0, FULL_MOON);
         assertNotNull(f);
-        assertEquals(MoonShadowMath.lightTime(EVENING), f.timeOfDay(), 1e-6f);
+        assertEquals(EVENING, f.timeOfDay());
         assertEquals(ShadowMath.cascade(MoonShadowMath.lightDirection(EVENING), 0, 64, 0, ShadowMath.NEAR_RADIUS, ShadowMath.NEAR_WIDTH,
                 ShadowMath.NEAR_HEIGHT).viewProjection(), f.near().viewProjection());
         //By day the moon's strength changes nothing

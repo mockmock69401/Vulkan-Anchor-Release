@@ -4,8 +4,8 @@ import org.joml.Vector3f;
 
 /**
  * 2026-11-18: at night
- * the shadow maps and the lighting pass take the moon as their light. Vanilla draws the moon opposite the sun, so its direction is the
- * sun's half a day on, and the shadow maps' sun steps (ShadowSteps) run on that time unchanged.
+ * the shadow maps and the lighting pass take the moon as their light. Vanilla draws the moon opposite the sun, and so do the paths of
+ * SunOrbit (2026-12-20: there the moon is not where the sun is half a day on, so the shadow maps' steps run on the day's own time).
  * <p>
  * The hand-over is at the horizon: the sun's weight (SunMath.dayFactor) has reached 0 there and the moon's starts from 0, each rising over
  * the same 0.2 of height, so no frame shades by both lights and nothing pops. The moon's weight is a share of the sun shading's: MOON_SHADOW
@@ -30,16 +30,10 @@ public final class MoonShadowMath {
         return SunMath.sunDirection(timeOfDay).y < 0;
     }
 
-    /** The light's time of day: the sun's while it is up, else the moon's (half a day on, in 0..1). */
-    public static float lightTime(float timeOfDay) {
-        if (!moonLights(timeOfDay)) return timeOfDay;
-        float t = timeOfDay + 0.5f;
-        return t - (float) Math.floor(t);
-    }
-
     /** The light's direction (unit, toward the light): the sun's while it is up, else the moon's. */
     public static Vector3f lightDirection(float timeOfDay) {
-        return SunMath.sunDirection(lightTime(timeOfDay));
+        Vector3f sun = SunMath.sunDirection(timeOfDay);
+        return sun.y < 0 ? sun.negate() : sun;
     }
 
     /** The moon's strength before its height: MOON_SHADOW x the moonlight setting per its default, at most 1, x the phase's brightness. */
