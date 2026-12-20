@@ -34,6 +34,10 @@ public final class VisualsOptionLayout {
 
     /** requires: the key of a switch that must be on for this item to be editable (null: only the post-process switch). */
     public record Item(String key, Kind kind, int min, int max, Impact impact, String requires) {
+        /** 2026-12-20: the slider's step: 10 on a range too wide for single percents (the sun's and the moon's size), else 1. */
+        public int step() {
+            return this.kind == Kind.PERCENT && this.max > 500 || this.key.equals("moon_size") ? 10 : 1;
+        }
     }
 
     /**
@@ -244,6 +248,13 @@ public final class VisualsOptionLayout {
     //2026-11-24: block light's reach (VisualsConfig.lightReach), on the lighting page and in the palettes' look block
     public static final int LIGHT_REACH_MIN = 25, LIGHT_REACH_MAX = 150;
     private static final Item LIGHT_REACH = percent("light_reach", LIGHT_REACH_MIN, LIGHT_REACH_MAX, Impact.NONE);
+    //2026-12-20: the shade's brightness (VisualsConfig.shadeBrightness), on the lighting page and in the palettes' look block
+    public static final int SHADE_BRIGHTNESS_MIN = 50, SHADE_BRIGHTNESS_MAX = 300;
+    private static final Item SHADE_BRIGHTNESS = percent("shade_brightness", SHADE_BRIGHTNESS_MIN, SHADE_BRIGHTNESS_MAX, Impact.NONE);
+    //2026-12-20: the sparkling snow (VisualsConfig.snowSparkle), likewise
+    private static final Item SNOW_SPARKLE = percent("snow_sparkle", 0, net.vulkanmod.visuals.render.SnowSparkleMath.STRENGTH_MAX, Impact.NONE);
+    //2026-12-20: the foliage's least light in the shade (VisualsConfig.foliageLight), likewise
+    private static final Item FOLIAGE_LIGHT = percent("foliage_light", 0, net.vulkanmod.visuals.render.FoliageLightMath.STRENGTH_MAX, Impact.LOW);
     //2026-11-24: the caustics, on the water page and in the palettes' look block (Horror: none)
     private static final Item CAUSTICS = percent("caustics", 0, CausticMath.STRENGTH_MAX, Impact.NONE);
     //2026-11-24: the water's depth colour and the sun's glow, in the palettes' look block too
@@ -290,12 +301,14 @@ public final class VisualsOptionLayout {
                             //2026-11-09 (session 5): round sun and moon (its shape leads the sun's group, the moon's size follows it)
                             fold("sun",
                                     new Item("celestial_shape", Kind.CHOICE, 0, CelestialUniforms.SHAPE_MAX, Impact.NONE, null),
+                                    //2026-12-20: the sun's and the moon's path by latitude and season (SunOrbit)
+                                    toggle("sun_path", Impact.NONE, null),
                                     //2026-11-11 (session 10 follow-up): the round sun's and moon's size (greyed out with the square shape)
-                                    new Item("sun_size", Kind.PERCENT, CelestialUniforms.SIZE_MIN, CelestialUniforms.SIZE_MAX, Impact.NONE, "celestial_shape"),
+                                    new Item("sun_size", Kind.PERCENT, CelestialUniforms.SIZE_MIN, CelestialUniforms.SUN_SIZE_MAX, Impact.NONE, "celestial_shape"),
                                     percent("sunset_light", STRENGTH_MAX),
                                     percent("light_shafts", 0, STRENGTH_MAX, Impact.MEDIUM)),
                             fold("moon",
-                                    new Item("moon_size", Kind.PERCENT, CelestialUniforms.SIZE_MIN, CelestialUniforms.SIZE_MAX, Impact.NONE, "celestial_shape"),
+                                    new Item("moon_size", Kind.PERCENT, CelestialUniforms.SIZE_MIN, CelestialUniforms.MOON_SIZE_MAX, Impact.NONE, "celestial_shape"),
                                     MOONLIGHT),
                             //auroras (the strength greyed out with them off): the mode heads its accordion
                             led("aurora",
@@ -331,6 +344,9 @@ public final class VisualsOptionLayout {
                             percent("ao_strength", 0, STRENGTH_MAX, Impact.MEDIUM),
                             percent("light_colour", STRENGTH_MAX),
                             percent("sun_warmth", SUN_WARMTH_MAX),
+                            SHADE_BRIGHTNESS,
+                            FOLIAGE_LIGHT,
+                            SNOW_SPARKLE,
                             fold("block_light",
                                     percent("block_light_colour", STRENGTH_MAX),
                                     percent("block_glow", GLOW_MAX),
@@ -399,7 +415,8 @@ public final class VisualsOptionLayout {
                             colour(Colour.STARS, null))),
                     //Session 8 follow-up: what a palette sets besides the colours (also on the image and atmosphere pages)
                     //2026-12-06: folded (the same settings are on their own pages)
-                    foldedBlock(COLOURS_LOOK, List.of(BLOOM, SATURATION, FOG, MOONLIGHT, EXPOSURE, TONE, CONTRAST, GRADE, LIGHT_REACH, CAUSTICS, SUN_GLOW, WATER_DEPTH)),
+                    foldedBlock(COLOURS_LOOK, List.of(BLOOM, SATURATION, FOG, MOONLIGHT, EXPOSURE, TONE, CONTRAST, GRADE, LIGHT_REACH, CAUSTICS, SUN_GLOW, WATER_DEPTH,
+                            SHADE_BRIGHTNESS, SNOW_SPARKLE, FOLIAGE_LIGHT)),
                     new Block("colours_air", List.of(
                             colour(Colour.FOG, null),
                             colour(Colour.OVERCAST, null),
@@ -527,6 +544,7 @@ public final class VisualsOptionLayout {
             case "cloud_size" -> c.cloudSize;
             case "cloud_count" -> c.cloudCount;
             case "celestial_shape" -> c.celestialShape;
+            case "sun_path" -> c.sunPath ? 1 : 0;
             case "sun_size" -> c.sunSize;
             case "moon_size" -> c.moonSize;
             case "aurora" -> c.aurora;
@@ -554,6 +572,9 @@ public final class VisualsOptionLayout {
             case "block_light_colour" -> c.blockLightColour;
             case "block_glow" -> c.blockGlow;
             case "light_reach" -> c.lightReach;
+            case "shade_brightness" -> c.shadeBrightness;
+            case "snow_sparkle" -> c.snowSparkle;
+            case "foliage_light" -> c.foliageLight;
             case "edge_cover" -> c.edgeCover ? 1 : 0;
             case "sun_shadows" -> c.sunShadows ? 1 : 0;
             case "vanilla_shadows" -> c.vanillaShadows ? 1 : 0;
@@ -629,6 +650,7 @@ public final class VisualsOptionLayout {
             case "cloud_size" -> c.cloudSize = v;
             case "cloud_count" -> c.cloudCount = v;
             case "celestial_shape" -> c.celestialShape = v;
+            case "sun_path" -> c.sunPath = v != 0;
             case "sun_size" -> c.sunSize = v;
             case "moon_size" -> c.moonSize = v;
             case "aurora" -> c.aurora = v;
@@ -656,6 +678,9 @@ public final class VisualsOptionLayout {
             case "block_light_colour" -> c.blockLightColour = v;
             case "block_glow" -> c.blockGlow = v;
             case "light_reach" -> c.lightReach = v;
+            case "shade_brightness" -> c.shadeBrightness = v;
+            case "snow_sparkle" -> c.snowSparkle = v;
+            case "foliage_light" -> c.foliageLight = v;
             case "edge_cover" -> c.edgeCover = v != 0;
             case "sun_shadows" -> c.sunShadows = v != 0;
             case "vanilla_shadows" -> c.vanillaShadows = v != 0;

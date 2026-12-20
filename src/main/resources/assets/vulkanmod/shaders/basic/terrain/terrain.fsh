@@ -61,8 +61,14 @@ void main() {
     if (vertexColor.a > 1.5) {
         color.a = texel.a * WaterAlpha;
     }
-    if (color.a < AlphaCutout) {
+    //2026-12-20: leaves (terrain.vsh's LEAVES_ALPHA) are cut out by their texture alone, as before they had a mark, and write the mark itself:
+    // a far mip's half-covered texel would make another mark of it
+    bool leaves = abs(vertexColor.a*255.0 - 241.25) < 0.5;
+    if ((leaves ? texel.a : color.a) < AlphaCutout) {
         discard;
+    }
+    if (leaves) {
+        color.a = vertexColor.a;
     }
     if (LightOut > 0.5) {
         bool nearest = writeSceneLight(lightLevels, vec4(texel.rgb * albedoTint, texel.a), vertexDistance <= FogStart, terrainTinted(albedoTint));

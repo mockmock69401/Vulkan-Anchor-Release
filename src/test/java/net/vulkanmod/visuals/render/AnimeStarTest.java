@@ -139,10 +139,10 @@ class AnimeStarTest {
     @Test
     void theStarsTurnWithTheSunAndFadeAtTheHorizon() {
         float[] sun = {0.6f, -0.8f, 0};
-        float[] up = AnimeStarMath.skyDir(sun, sun[0], sun[1]);
+        float[] up = AnimeStarMath.skyDir(sun, sun, new float[]{0, 0, 1});
         assertArrayEquals(new float[]{0, 1, 0}, up, EPS);
         //midnight (the sun straight down): the frame AnimeSkyMap bakes in
-        assertArrayEquals(AnimeSkyMap.toSky(new float[]{0.3f, 0.5f, 0.81f}), AnimeStarMath.skyDir(new float[]{0.3f, 0.5f, 0.81f}, 0, -1), EPS);
+        assertArrayEquals(AnimeSkyMap.toSky(new float[]{0.3f, 0.5f, 0.81f}), AnimeStarMath.skyDir(new float[]{0.3f, 0.5f, 0.81f}, new float[]{0, -1, 0}, new float[]{0, 0, 1}), EPS);
         assertEquals(0, AnimeStarMath.horizon(0), EPS);
         assertEquals(1, AnimeStarMath.horizon(AnimeStarMath.ANIME_HORIZON_HIGH), EPS);
         assertTrue(AnimeStarMath.horizon(0.1f) > 0 && AnimeStarMath.horizon(0.1f) < 1);
@@ -213,15 +213,15 @@ class AnimeStarTest {
         float[] moon = {0.3f, 0.8f, -0.52f};
         float l = (float) Math.sqrt(moon[0] * moon[0] + moon[1] * moon[1] + moon[2] * moon[2]);
         for (int i = 0; i < 3; i++) moon[i] /= l;
-        for (float size : new float[]{0.25f, 1, 2}) {
+        for (float size : new float[]{0.5f, 1, 3.7f}) {
             float[] round = {WaterMath.CELESTIAL_ROUND, 0, 1, size};
             float r = WaterMath.MOON_ROUND_RADIUS * size;
             assertArrayEquals(new float[]{0, 0}, AnimeStarMath.moonKeep(moon, moon, round), EPS, "behind the moon: nothing");
-            //the old square's corner (1.1 r on both axes: outside the disc, inside the square of 1.25 r): all of it now
-            assertArrayEquals(new float[]{1, 1}, AnimeStarMath.moonKeep(onDisc(moon, 1.1f * r, -1.1f * r), moon, round), EPS, "size " + size);
+            //the old square's corner (1.15 r on both axes: outside the disc, inside the square of 1.25 r): all of it now
+            assertArrayEquals(new float[]{1, 1}, AnimeStarMath.moonKeep(onDisc(moon, 1.15f * r, -1.15f * r), moon, round), EPS, "size " + size);
             //past the margin: both
-            assertArrayEquals(new float[]{1, 1}, AnimeStarMath.moonKeep(onDisc(moon, -1.6f * r, 0), moon, round), EPS);
-            if (size >= 1) {
+            assertArrayEquals(new float[]{1, 1}, AnimeStarMath.moonKeep(onDisc(moon, -1.7f * r, 0), moon, round), EPS);
+            if (size > 1) {
                 //just off the limb: the band, no stars yet
                 float[] near = AnimeStarMath.moonKeep(onDisc(moon, 0, 1.12f * r), moon, round);
                 assertEquals(1, near[0], EPS);

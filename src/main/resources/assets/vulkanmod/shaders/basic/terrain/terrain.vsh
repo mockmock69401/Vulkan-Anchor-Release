@@ -57,6 +57,8 @@ const int WIND_PLANT_ONE = 250;
 const int WIND_PLANT_TWO = 249;
 const int WIND_LEAF = 248;
 const float WIND_PLANT_ALPHA = 254.25 / 255.0;
+//2026-12-20: FoliageMarker.LEAVES_ALPHA, the mark leaves leave this stage with (they left as 1), for the post-processing's foliagelight.glsl
+const float LEAVES_ALPHA = 241.25 / 255.0;
 //Every wave fits the period (FoliageWind.PERIOD, WindParams.xy wraps the camera there) a whole number of times along x and z
 const float WIND_K = 6.2831853 / 240.0;
 const vec2 WIND_MAIN = vec2(20.0, 8.0);
@@ -206,7 +208,7 @@ void main() {
     vertexDistance = fog_distance(pos.xyz, 0);
     vertexColor = Color * sample_lightmap2(Sampler2, Position.a);
     if (mark >= WIND_LEAF && mark <= WIND_PLANT_ONE) {
-        vertexColor.a = mark == WIND_LEAF ? 1.0 : WIND_PLANT_ALPHA;
+        vertexColor.a = mark == WIND_LEAF ? LEAVES_ALPHA : WIND_PLANT_ALPHA;
     } else if (mark == WATER_MARK) {
         vertexColor.a = WATER_FLAG;
     } else if (hanging) {

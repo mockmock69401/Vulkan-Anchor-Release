@@ -122,8 +122,8 @@ class EndPortalAndStarTest {
         assertEquals(1, d.length(), 1e-5);
         Vector3f s = new Vector3f(EndSkyMath.END_STAR_X, EndSkyMath.END_STAR_Y, EndSkyMath.END_STAR_Z).normalize();
         assertEquals(0, d.distance(s), 1e-6, "toward the star drawn in the sky");
-        //The maps' light: the star's while it casts, the sun's otherwise
-        assertEquals(0, EndStarLight.toward(0.3f).distance(SunMath.sunDirection(0.3f)), 1e-6);
+        //The maps' light: the star's while it casts, the sun's or the moon's otherwise
+        assertEquals(0, EndStarLight.toward(0.3f).distance(MoonShadowMath.lightDirection(0.3f)), 1e-6);
         EndStarLight.use(true);
         assertTrue(EndStarLight.active());
         assertEquals(0, EndStarLight.toward(0.3f).distance(d), 1e-6);

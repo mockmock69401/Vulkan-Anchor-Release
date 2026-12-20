@@ -146,7 +146,7 @@ class FarIceTest {
         //DH's terrain.vert: the material byte decides the bit; terrain.frag writes the attachment unchanged
         assertTrue(VERT.contains("const uint DH_WATER_MATERIAL = " + DhVertexFormat.MATERIAL_WATER + "u;"));
         assertTrue(VERT.contains("const uint LOD_WATER_BIT = " + LightingMath.LOD_WATER_BIT + "u;"));
-        assertTrue(VERT.contains("vertexLight = lights | ((vFace.y < 6u ? vFace.y + 1u : 0u) << 8u) | (vFace.x == DH_WATER_MATERIAL ? LOD_WATER_BIT : 0u);"));
+        assertTrue(VERT.contains("vertexLight = lights | ((vFace.y < 6u ? vFace.y + 1u : 0u) << 8u) | (vFace.x == DH_WATER_MATERIAL ? LOD_WATER_BIT : 0u)"));
         assertTrue(FRAG.contains("fragLight = vertexLight;"));
         //lighting.glsl: the bit, and the face read from its own three bits
         assertTrue(GLSL.contains("const uint LOD_WATER_BIT = " + LightingMath.LOD_WATER_BIT + "u;"));

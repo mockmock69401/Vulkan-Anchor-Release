@@ -63,6 +63,11 @@ final class TerrainVertexConsumer implements VertexConsumer {
         if (i == 3) writeQuad();
     }
 
+    /** A packed colour without its block's mark. */
+    static int unmarked(int colour) {
+        return colour | 0xFF000000;
+    }
+
     private final float[] shade = new float[4];
     private final int[] lights = new int[4];
 
@@ -80,6 +85,11 @@ final class TerrainVertexConsumer implements VertexConsumer {
     }
 
     private void writeQuad() {
+        //2026-12-20: no quad comes with the vertices: a plant in Snow! Real Magic's snow is told from the snow by its texture
+        if (FoliageMarker.besideSnow((this.quadU[0] + this.quadU[1] + this.quadU[2] + this.quadU[3]) / 4,
+                (this.quadV[0] + this.quadV[1] + this.quadV[2] + this.quadV[3]) / 4)) {
+            for (int i = 0; i < 4; i++) this.quadColour[i] = unmarked(this.quadColour[i]);
+        }
         boolean overlay = false;
         if (this.out.isOpaque()) {
             overlay = QuadOverlay.coversEarlier(this.seen, this.seenCount, this.quad, 0);

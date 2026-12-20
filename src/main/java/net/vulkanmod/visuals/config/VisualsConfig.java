@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import net.vulkanmod.visuals.render.CelestialUniforms;
+import net.vulkanmod.visuals.render.WaterMath;
 import net.vulkanmod.visuals.render.CloudMath;
 import net.vulkanmod.visuals.render.DimensionUniforms;
 import net.vulkanmod.visuals.render.ShaderColours;
@@ -92,8 +93,25 @@ public class VisualsConfig {
      * on Horror (its other settings still the palette's) takes it and stays on Horror.
      * 32 (2026-12-20): the Anime palette's calmer exposure and tone curve, and the Default (Lighthouse) palette picks the realistic clouds;
      * a file saved on either (its other settings still the palette's) takes them and stays on it, one changed by hand keeps its values.
+     * 33 (2026-12-20): the Anime palette's blue-violet shade light, the shade brightness (shadeBrightness) and the sparkling snow (snowSparkle), which every
+     * other palette leaves at their defaults; a file saved on Anime takes them and stays on it, one changed by hand keeps its shade.
+     * 34 (2026-12-20): the foliage's least light in the shade (foliageLight), the Anime palette's alone; a file saved on it takes it and stays
+     * on it, one changed by hand gets none.
+     * 35 (2026-12-20): the round sun's and moon's size: 100 is now near their real size (until then 6.5 and 3.3 times as big). A file at 100
+     * takes the new default; a size picked by hand is written in the new percent, so it looks as it did.
+     * 36 (2026-12-20): the same with bigger ones: 100 is revision 35's 250 (the sun) and 180 (the moon).
      */
-    private static final int REVISION = 32;
+    private static final int REVISION = 36;
+    /** 2026-12-20: the first revision with today's default sizes, and the radii 100 was in revision 35. */
+    static final int BIGGER_DISCS_REVISION = 36;
+    static final float SUN_RADIUS_35 = 0.0093f, MOON_RADIUS_35 = 0.017f;
+    /** 2026-12-20: the first revision with the small sun and moon, and the radii 100 was before it. */
+    static final int REAL_SIZE_REVISION = 35;
+    static final float SUN_RADIUS_BEFORE_35 = 0.06f, MOON_RADIUS_BEFORE_35 = 0.056f;
+    /** 2026-12-20: the Anime palette's least light on leaves and plants (ColourPresets.LOOK_BEFORE_34). */
+    static final int ANIME_FOLIAGE_REVISION = 34;
+    /** 2026-12-20: the Anime palette's brighter blue-violet shade (ColourPresets.ANIME_SHADE_BEFORE_33, LOOK_BEFORE_33). */
+    static final int ANIME_SHADE_REVISION = 33;
     /** 2026-12-19: the Anime palette's calmer exposure and tone curve (ColourPresets.LOOK_BEFORE_32). */
     static final int ANIME_TONE_REVISION = 32;
     /** 2026-12-20: the first revision whose Default (Lighthouse) palette picks the realistic clouds. */
@@ -280,6 +298,19 @@ public class VisualsConfig {
                 : VisualsOptionLayout.get(c, VisualsOptionLayout.item(key))) == ColourPresets.HORROR) {
             c.endSky = DimensionUniforms.END_SKY_HORROR;
         }
+        //2026-12-20 (revision 33): a file on Anime takes its new shade light, so every palette check below compares today's colours; one
+        // those checks find off the palette gets its own shade back (at the end)
+        int shadeBefore = c.colourShadeLight, shadeBrightnessBefore = c.shadeBrightness, snowSparkleBefore = c.snowSparkle, foliageLightBefore = c.foliageLight;
+        boolean animeLook = fileRevision < ANIME_FOLIAGE_REVISION && c.colourPreset == ColourPresets.ANIME;
+        boolean animeShade = fileRevision < ANIME_SHADE_REVISION && c.colourPreset == ColourPresets.ANIME
+                && c.colour(Colour.SHADE_LIGHT) == ColourPresets.ANIME_SHADE_BEFORE_33;
+        if (animeShade) c.setColour(Colour.SHADE_LIGHT, ColourPresets.value(Colour.SHADE_LIGHT, ColourPresets.ANIME));
+        //A file still exactly on a palette's row of revisions 27 to 33 (Anime's tone until 31, its shade until 32, its foliage until 33) takes the new
+        // one; here, so the clouds' check below finds a file of 27 or 28 on the palette
+        if (fileRevision >= ROUND_SKY_REVISION && fileRevision < ANIME_FOLIAGE_REVISION) {
+            ColourPresets.moveOldRows(c, fileRevision < ANIME_TONE_REVISION ? ColourPresets.LOOK_BEFORE_32
+                    : fileRevision < ANIME_SHADE_REVISION ? ColourPresets.LOOK_BEFORE_33 : ColourPresets.LOOK_BEFORE_34, java.util.Map.of());
+        }
         //2026-11-24: a file on Anime saved at 27 or 28 with the realistic clouds the palette picked then takes the anime (watercolour)
         // clouds it picks again, and stays on it; before the performance preset's check, which counts the palette's clouds as the level's
         if (fileRevision >= ROUND_SKY_REVISION && fileRevision < ANIME_WATERCOLOUR_REVISION && c.colourPreset == ColourPresets.ANIME
@@ -315,7 +346,6 @@ public class VisualsConfig {
         }
         //2026-11-23: a file still on Anime's old row (moonlight 70) takes the new one; first, so the Anime checks below see it
         if (fileRevision < ROUND_SKY_REVISION) ColourPresets.moveOldRows(c, ColourPresets.LOOK_BEFORE_27, java.util.Map.of());
-        if (fileRevision >= ROUND_SKY_REVISION && fileRevision < ANIME_TONE_REVISION) ColourPresets.moveOldRows(c, ColourPresets.LOOK_BEFORE_32, java.util.Map.of());
         //The cloud style an Anime file saved before 27 had under the old palette counts as the palette's (the anime clouds, assumed for a
         // file older than 10, which the old palette gave them on load); the block after the stars' gives it the palette's clouds (the
         // anime ones again since 29)
@@ -354,8 +384,24 @@ public class VisualsConfig {
             c.colourPreset = ColourPresets.validated(c);
             c.preset = VisualsPresets.validated(c);
         }
+        if (animeLook && c.colourPreset != ColourPresets.ANIME) {
+            c.colourShadeLight = shadeBefore;
+            c.shadeBrightness = shadeBrightnessBefore;
+            c.snowSparkle = snowSparkleBefore;
+            c.foliageLight = foliageLightBefore;
+        }
+        if (fileRevision < BIGGER_DISCS_REVISION) {
+            boolean small = fileRevision >= REAL_SIZE_REVISION;
+            c.sunSize = resized(c.sunSize, (small ? SUN_RADIUS_35 : SUN_RADIUS_BEFORE_35) / WaterMath.SUN_ROUND_RADIUS, CelestialUniforms.SUN_SIZE_MAX);
+            c.moonSize = resized(c.moonSize, (small ? MOON_RADIUS_35 : MOON_RADIUS_BEFORE_35) / WaterMath.MOON_ROUND_RADIUS, CelestialUniforms.MOON_SIZE_MAX);
+        }
         if (c.revision < REVISION) c.revision = REVISION;
         return c;
+    }
+
+    /** Revisions 35 and 36: a sun or moon size picked by hand (not 100, the default) in the new percent, in the slider's steps of 10. */
+    private static int resized(int old, float ratio, int max) {
+        return old == 100 ? 100 : Math.max(CelestialUniforms.SIZE_MIN, Math.min(max, Math.round(old * ratio / 10) * 10));
     }
 
     public static int currentRevision() {
@@ -580,8 +626,13 @@ public class VisualsConfig {
      */
     public int celestialShape = 1;
     /**
+     * 2026-12-20: the sun and the moon go round
+     * as seen from the game language's country, in summer or a season mod's season (SunOrbit); false is vanilla's path through straight up.
+     */
+    public boolean sunPath = true;
+    /**
      * 2026-11-11 (session 10 follow-up): the round sun's and moon's size (percent, 100 = default: WaterMath.SUN_ROUND_RADIUS and
-     * MOON_ROUND_RADIUS; CelestialUniforms.SIZE_MIN..SIZE_MAX). The square shape keeps vanilla's sizes.
+     * MOON_ROUND_RADIUS; CelestialUniforms.SIZE_MIN..SUN_SIZE_MAX, MOON_SIZE_MAX). The square shape keeps vanilla's sizes.
      */
     public int sunSize = 100;
     public int moonSize = 100;
@@ -739,6 +790,23 @@ public class VisualsConfig {
      * source (palettelight.glsl). A palette setting (ColourPresets.LOOK_KEYS).
      */
     public int lightReach = 100;
+    /**
+     * 2026-12-20: how bright the sky's light on faces the sun does not reach is,
+     * percent: 100 is as it was (LightingUniforms slot 23; by day, as much as lightColour gives). A palette setting
+     * (ColourPresets.LOOK_KEYS).
+     */
+    public int shadeBrightness = 100;
+    /**
+     * 2026-12-20: the grains that sparkle on snow and its cooler white in the sun, percent: 0 is off,
+     * 100 the tuned look (SnowSparkleMath, snowsparkle.glsl). A palette setting (ColourPresets.LOOK_KEYS).
+     */
+    public int snowSparkle = 0;
+    /**
+     * 2026-12-20: the least light on leaves and plants in the shade by day, with the dark
+     * gaps between leaves filled, percent: 0 is off, 100 the tuned look (FoliageLightMath, foliagelight.glsl). A palette setting
+     * (ColourPresets.LOOK_KEYS).
+     */
+    public int foliageLight = 0;
     public boolean heldLight = true;
     /**
      * 2026-11-10 (shader roadmap session 9): LabPBR materials from the resource packs (PbrAtlas: their _n normal and _s specular maps;

@@ -180,6 +180,7 @@
     "visuals.LevelRendererStarsInvoker",
     "visuals.LevelRendererBossFogMixin",
     "visuals.LevelRendererStarsMixin",
+    "visuals.LevelRendererSunPathMixin",
     "visuals.GameRendererPostMixin",
     "visuals.GameRendererJitterMixin",
     "visuals.GameRendererFrameGenMixin",

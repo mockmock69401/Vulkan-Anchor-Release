@@ -66,11 +66,11 @@ public final class ColourPresets {
      * End aurora, water, underwater; session 13's particle groups: smoke, flames, embers, drips, magic, ambient, combat (Realistic: real
      * smoke a little darker; Cinematic: warm smoke and fire, teal water; Anime: light clean smoke, bright fire and magic; Horror: dark smoke,
      * sickly fire, murky drips). 2026-11-17: Anime's night sky 0x3A6CFF (was ANIME_NIGHT_BEFORE_26, a dim grey-violet). 2026-12-15:
-     * the soul light last (Anime a clear cyan).
+     * the soul light last (Anime a clear cyan). 2026-12-20: Anime's shade light 0xB4C0FF (was ANIME_SHADE_BEFORE_33, almost white), with the shade_brightness look.
      */
     private static final int[][] PALETTES = {
             ShaderColours.defaults(),
-            {0x58A6F4, 0xFF9874, 0xFFC0AA, 0xFFF2CC, 0x3A6CFF, 0xE0E6FF, 0xC6DEF8, 0xDCE6FF, 0xFFFFFF, 0xD4EAFF, 0xFFFFFF, 0xFFD08E, 0xE0E4FF, 0xF4F6FF, 0xFFB46E,
+            {0x58A6F4, 0xFF9874, 0xFFC0AA, 0xFFF2CC, 0x3A6CFF, 0xE0E6FF, 0xC6DEF8, 0xDCE6FF, 0xFFFFFF, 0xD4EAFF, 0xFFFFFF, 0xFFD08E, 0xB4C0FF, 0xF4F6FF, 0xFFB46E,
                     0x4CFFD6, 0xFF74E4, 0xB482FF, 0xD494FF, 0x3CD2EA, 0x3CCAE2,
                     0xB4B8C8, 0xFFB850, 0xFFA040, 0x4CA8FF, 0xD080FF, 0xC0C4D8, 0xFFFFFF, 0xFFFFFF, 0x48E4FF},
             {0xA08C6A, 0xB4582C, 0x9C7A52, 0xFFC070, 0x1A2846, 0x000000, 0x8A949E, 0x92B2BC, 0xA89C8A, 0x98A298, 0xC6CAC6, 0xFFB45A, 0x9A8C6E, 0xA4B4CC, 0xF2DCC4,
@@ -102,7 +102,7 @@ public final class ColourPresets {
      * never set the same setting. The distance haze, the rain's fog and the fog height stay the player's. 2026-11-12: the moonlight, the night's brightness.
      */
     public static final String[] LOOK_KEYS = {"bloom_strength", "saturation", "fog_strength", "moonlight", "exposure", "tone_strength", "contrast",
-            "grade_strength", "light_reach", "caustics", "sun_glow", "water_depth"};
+            "grade_strength", "light_reach", "caustics", "sun_glow", "water_depth", "shade_brightness", "snow_sparkle", "foliage_light"};
     /**
      * Each palette's LOOK_KEYS values, one row per level (DEFAULT is VisualsConfig's defaults; tested). 2026-11-11: Realistic's fog 110 -> 40, Anime 70 / 120 / 70 -> 35 / 110 / 80, Horror's bloom 20 -> 15. 2026-11-12, the moonlight: Default
      * the setting's default; Realistic a little darker (a real moonlit night); Cinematic brighter (film's day-for-night); Anime brighter
@@ -118,36 +118,52 @@ public final class ColourPresets {
      * <p>2026-11-14: Anime 110 / 80 -> 105 / 30; Default's bloom and fog 45 / 100 -> 35 / 35
      * (VisualsConfig's defaults with it), Cinematic's 60 / 125 -> 40 / 40, Horror's fog 200 -> 40 (its bloom, 15, was already lower);
      * Realistic's 30 / 40 were already in range.
+     *
+     * <p>2026-12-20: the shade brightness, 100 but for Anime's 210: its blue-violet shade light alone darkens grass and earth, which
+     * reflect little blue. The sparkling snow (snow_sparkle) and
+     * the foliage's least light in the shade (foliage_light): 100 on Anime, none on the others.
      */
     private static final int[][] LOOK = {
-            {35, 94, 35, 50, 100, 100, 100, 0, 100, 100, 50, 100},
-            {35, 105, 30, 57, 102, 100, 105, 25, 100, 100, 50, 100},
-            {40, 65, 60, 12, 85, 100, 130, 25, 70, 0, 110, 250},
+            {35, 94, 35, 50, 100, 100, 100, 0, 100, 100, 50, 100, 100, 0, 0},
+            {35, 105, 30, 57, 102, 100, 105, 25, 100, 100, 50, 100, 210, 100, 100},
+            {40, 65, 60, 12, 85, 100, 130, 25, 70, 0, 110, 250, 100, 0, 0},
+    };
+    /** The rows revision 33 saved: without the foliage's least light, then none (moveOldRows). */
+    static final int[][] LOOK_BEFORE_34 = {
+            {35, 94, 35, 50, 100, 100, 100, 0, 100, 100, 50, 100, 100, 0, 0},
+            {35, 105, 30, 57, 102, 100, 105, 25, 100, 100, 50, 100, 210, 100, 0},
+            {40, 65, 60, 12, 85, 100, 130, 25, 70, 0, 110, 250, 100, 0, 0},
+    };
+    /** The rows revision 32 saved: without the shade brightness (then 100) and the sparkling snow (then none; moveOldRows). */
+    static final int[][] LOOK_BEFORE_33 = {
+            {35, 94, 35, 50, 100, 100, 100, 0, 100, 100, 50, 100, 100, 0, 0},
+            {35, 105, 30, 57, 102, 100, 105, 25, 100, 100, 50, 100, 100, 0, 0},
+            {40, 65, 60, 12, 85, 100, 130, 25, 70, 0, 110, 250, 100, 0, 0},
     };
     /**
      * The rows revisions 27 to 31 saved: Anime's exposure was 110 and its tone strength 70, which drew sunlit sand as flat white
      * (2026-12-19).
      */
     static final int[][] LOOK_BEFORE_32 = {
-            {35, 94, 35, 50, 100, 100, 100, 0, 100, 100, 50, 100},
-            {35, 105, 30, 57, 110, 70, 105, 25, 100, 100, 50, 100},
-            {40, 65, 60, 12, 85, 100, 130, 25, 70, 0, 110, 250},
+            {35, 94, 35, 50, 100, 100, 100, 0, 100, 100, 50, 100, 100, 0, 0},
+            {35, 105, 30, 57, 110, 70, 105, 25, 100, 100, 50, 100, 100, 0, 0},
+            {40, 65, 60, 12, 85, 100, 130, 25, 70, 0, 110, 250, 100, 0, 0},
     };
     /** 2026-11-24: Horror's row from revision 21 to 29 (without the light reach, then 100): moveOldHorror recognises a file still on it. */
-    static final int[] HORROR_LOOK_BEFORE_30 = {15, 60, 40, 15, 85, 100, 120, 0, 100, 100, 50, 100};
+    static final int[] HORROR_LOOK_BEFORE_30 = {15, 60, 40, 15, 85, 100, 120, 0, 100, 100, 50, 100, 100, 0, 0};
     /**
      * The rows revisions 21 to 26 saved: Anime's moonlight was 70 (2026-11-23).
      */
     static final int[][] LOOK_BEFORE_27 = {
-            {35, 94, 35, 50, 100, 100, 100, 0, 100, 100, 50, 100},
-            {35, 105, 30, 70, 110, 70, 105, 25, 100, 100, 50, 100},
-            {15, 60, 40, 15, 85, 100, 120, 0, 100, 100, 50, 100},
+            {35, 94, 35, 50, 100, 100, 100, 0, 100, 100, 50, 100, 100, 0, 0},
+            {35, 105, 30, 70, 110, 70, 105, 25, 100, 100, 50, 100, 100, 0, 0},
+            {15, 60, 40, 15, 85, 100, 120, 0, 100, 100, 50, 100, 100, 0, 0},
     };
     /** The rows revisions 18 to 20 saved (VisualsConfig.read moves a file still on one of them to LOOK's row; moveOldRows). */
     static final int[][] LOOK_BEFORE_21 = {
-            {45, 94, 100, 50, 100, 100, 100, 0, 100, 100, 50, 100},
-            {35, 110, 80, 70, 110, 70, 105, 25, 100, 100, 50, 100},
-            {15, 60, 200, 15, 85, 100, 120, 0, 100, 100, 50, 100},
+            {45, 94, 100, 50, 100, 100, 100, 0, 100, 100, 50, 100, 100, 0, 0},
+            {35, 110, 80, 70, 110, 70, 105, 25, 100, 100, 50, 100, 100, 0, 0},
+            {15, 60, 200, 15, 85, 100, 120, 0, 100, 100, 50, 100, 100, 0, 0},
     };
     /** The moonlight's value before the palettes set it (VisualsConfig's default): an older file on a palette with it takes the palette's. */
     static final int MOONLIGHT_BEFORE_16 = 50;
@@ -418,6 +434,9 @@ public final class ColourPresets {
         for (Colour colour : missing) c.setColour(colour, value(colour, level));
         return true;
     }
+
+    /** 2026-12-20: the Anime palette's shade light before revision 33. */
+    static final int ANIME_SHADE_BEFORE_33 = 0xE0E4FF;
 
     /** 2026-11-17: the Anime palette's night sky before revision 26. */
     static final int ANIME_NIGHT_BEFORE_26 = 0x2E3C7C;

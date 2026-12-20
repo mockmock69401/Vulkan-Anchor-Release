@@ -16,8 +16,9 @@ import net.vulkanmod.visuals.config.VisualsConfig;
  * gathers the small and big stars in places and thins them in others. Above 100 % the count makes the grids finer instead of filling
  * every cell. animestars.glsl has the details.
  * <p>
- * THE SKY FRAME: the stars turn with the sun as vanilla's do (vanilla draws its stars and sun in one frame turning about the z axis), so
- * the band rises and sets through the night. skyDir turns a world direction into that frame: the sun's direction goes to straight up.
+ * THE SKY FRAME: the stars turn with the sun as vanilla's do (vanilla draws its stars and sun in one frame turning about the z axis;
+ * 2026-12-20: about SunOrbit's axis), so the band rises and sets through the night. skyDir turns a world direction into that frame: the
+ * sun's side of the axis goes to straight up.
  * <p>
  * SLOT (the composite's ANIME_SLOT, scene_copy.comp animeStarParams): x the brightness (setting / 100; 0: the type is off or the
  * composite draws no sky: nothing evaluated), y the count (setting / 100), z the size (setting / 100), w 1 once the band's map is
@@ -83,12 +84,14 @@ public final class AnimeStarMath {
     private AnimeStarMath() {
     }
 
-    /** animestars.glsl animeSkyDir: dir in the stars' frame, the sun (sunX, sunY: its world x, y) going to straight up. */
-    public static float[] skyDir(float[] dir, float sunX, float sunY) {
-        float l = (float) Math.sqrt(sunX * sunX + sunY * sunY);
+    /** animestars.glsl animeSkyDir: dir in the stars' frame: the part of the sun's direction across axis (SunOrbit.axis) to straight up, axis to z. */
+    public static float[] skyDir(float[] dir, float[] sun, float[] axis) {
+        float along = WaterMath.dot(sun, axis);
+        float[] up = {sun[0] - axis[0] * along, sun[1] - axis[1] * along, sun[2] - axis[2] * along};
+        float l = WaterMath.length(up);
         if (!(l > 1e-4f)) return dir.clone();
-        float sx = sunX / l, sy = sunY / l;
-        return new float[]{sy * dir[0] - sx * dir[1], sx * dir[0] + sy * dir[1], dir[2]};
+        up = WaterMath.scale(up, 1 / l);
+        return new float[]{WaterMath.dot(dir, WaterMath.cross(up, axis)), WaterMath.dot(dir, up), WaterMath.dot(dir, axis)};
     }
 
     /** animestars.glsl animeHorizon: the fade toward the horizon for a world direction's y. */

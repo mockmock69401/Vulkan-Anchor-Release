@@ -39,7 +39,7 @@ public final class WaterMath {
         for (int i = 0; i < 3; i++) if (Math.abs(afterTranslucent[i] - colour[i]) > OVERDRAW_MIN) return true;
         return false;
     }
-    public static final float SUN_HALF_SIZE = 0.084f, MOON_HALF_SIZE = 0.06f, DISC_EDGE = 0.002f;
+    public static final float SUN_HALF_SIZE = 0.084f, MOON_HALF_SIZE = 0.06f, DISC_EDGE = 0.002f, DISC_EDGE_SHARE = 0.25f;
     public static final float DISC_RAIN_HIDE = 1.25f;
     public static final float MOON_DISC_LUMINANCE = 0.6f, MOON_RED = 0.92f, MOON_GREEN = 0.98f, MOON_BLUE = 1.12f;
     public static final float GLINT_POWER = 800.0f, GLINT_PEAK = 0.5f;
@@ -48,7 +48,16 @@ public final class WaterMath {
     /** 2026-11-20: the reflected sky map's tile (ReflectSkyMap.TILE). */
     public static final int SKY_MAP_TILE = ReflectSkyMap.TILE;
     /** 2026-11-09 (session 5): the round discs (water.glsl's shape section; CelestialUniforms writes the slot). */
-    public static final float CELESTIAL_ROUND = 1.0f, SUN_ROUND_RADIUS = 0.06f, MOON_ROUND_RADIUS = 0.056f, SUN_LIMB_DARKENING = 0.6f;
+    public static final float CELESTIAL_ROUND = 1.0f, SUN_LIMB_DARKENING = 0.6f;
+    /** 2026-12-20: twice the sun's real radius, 3.8 times the moon's (tangents). 2026-12-20: 2.5 and 1.8 times as big again. */
+    public static final float SUN_ROUND_RADIUS = 0.02325f, MOON_ROUND_RADIUS = 0.0306f;
+    /**
+     * 2026-12-20: the round sun's and moon's radii until then: the sun's open share (SUN_OPEN_EXTENT, water.glsl) and the light shafts
+     * (AtmosphereUniforms' disc slot) still take discs at least this wide, so the glow and the beams stayed when the discs shrank.
+     */
+    public static final float SUN_OPEN_EXTENT = 0.06f, MOON_BEAM_EXTENT = 0.056f;
+    /** 2026-12-20: the round moon's face averaged over the full disc (the texture's mean albedo, 0.41, times MOON_ALBEDO_GAIN). */
+    public static final float MOON_FACE_MEAN = 0.82f;
     /** 2026-11-11 (session 10 follow-up): the round sun keeps session 5's light at any size (water.glsl sunShape). */
     public static final float SUN_FLUX_RADIUS = 0.084f, SUN_BRIGHTNESS_MAX = 16.0f;
     public static final float MOON_TERMINATOR = 0.06f, MOON_EARTHSHINE = 0.02f;
@@ -153,11 +162,13 @@ public final class WaterMath {
 
     // ---- discs ----
 
-    /** water.glsl discPlane: dir in the gnomonic plane facing centre (along the rotation axis, along the path), or null behind. */
+    /** water.glsl discPlane: dir in the gnomonic plane facing centre (along the rotation axis SunOrbit.axis, along the path), or null behind. */
     public static float[] discPlane(float[] dir, float[] centre) {
         float c = dot(dir, centre);
         if (!(c > 0)) return null;
-        float[] axis = {-centre[0] * centre[2], -centre[1] * centre[2], 1 - centre[2] * centre[2]};
+        org.joml.Vector3f pole = SunOrbit.current().axis();
+        float along = pole.x * centre[0] + pole.y * centre[1] + pole.z * centre[2];
+        float[] axis = {pole.x - centre[0] * along, pole.y - centre[1] * along, pole.z - centre[2] * along};
         float al = length(axis);
         axis = al > 0.0001f ? scale(axis, 1 / al) : new float[]{1, 0, 0};
         float[] side = cross(axis, centre);
@@ -202,13 +213,19 @@ public final class WaterMath {
         return celestial != null && celestial.length > 3 && celestial[3] > 0 ? celestial[3] : 1;
     }
 
-    /** The sun disc's half extent: the square's half size, or the round sun's radius at its size. */
+    /** The half extent the sun's open share looks at: the square's half size, or the round sun's radius at its size, at least SUN_OPEN_EXTENT. */
     public static float sunExtent(float[] celestial) {
-        return celestialRound(celestial) ? SUN_ROUND_RADIUS * sunScale(celestial) : SUN_HALF_SIZE;
+        return celestialRound(celestial) ? Math.max(SUN_ROUND_RADIUS * sunScale(celestial), SUN_OPEN_EXTENT) : SUN_HALF_SIZE;
+    }
+
+    /** The round sun's mean brightness over SUN_DISC_LUMINANCE at radius r: the light of session 5's disc (water.glsl sunShape). */
+    public static float sunFlux(float r) {
+        return Math.min(SUN_FLUX_RADIUS * SUN_FLUX_RADIUS / (r * r), SUN_BRIGHTNESS_MAX);
     }
 
     static float roundCover(float[] uv, float r) {
-        return 1 - smoothstep(r - DISC_EDGE, r + DISC_EDGE, (float) Math.hypot(uv[0], uv[1]));
+        float edge = Math.min(DISC_EDGE, r * DISC_EDGE_SHARE);
+        return 1 - smoothstep(r - edge, r + edge, (float) Math.hypot(uv[0], uv[1]));
     }
 
     public static float sunShape(float[] dir, float[] centre, float[] celestial) {
@@ -218,8 +235,7 @@ public final class WaterMath {
         float r = SUN_ROUND_RADIUS * sunScale(celestial);
         float e = Math.min((float) Math.hypot(uv[0], uv[1]) / r, 1);
         float mu = (float) Math.sqrt(Math.max(1 - e * e, 0));
-        float flux = Math.min(SUN_FLUX_RADIUS * SUN_FLUX_RADIUS / (r * r), SUN_BRIGHTNESS_MAX);
-        return roundCover(uv, r) * (1 - SUN_LIMB_DARKENING * (1 - mu)) / (1 - SUN_LIMB_DARKENING / 3) * flux;
+        return roundCover(uv, r) * (1 - SUN_LIMB_DARKENING * (1 - mu)) / (1 - SUN_LIMB_DARKENING / 3) * sunFlux(r);
     }
 
     public static float moonLit(float[] celestial) {

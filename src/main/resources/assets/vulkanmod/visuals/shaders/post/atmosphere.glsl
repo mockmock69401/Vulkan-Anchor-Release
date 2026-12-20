@@ -38,7 +38,8 @@
 //              extinction along it, which airlight lifts for light scattered high in the air and the low haze band deepens; 0 in NO_SKY
 //              and FOG)
 //   2026-11-10 (session 8, the colour pickers: ShaderColours): three tints, rgb per channel the picked colour over its default (linear),
-//   exactly 1 at the default (then every product below is unchanged); w 0. SKY only (the other modes do not read them). The functions
+//   exactly 1 at the default (then every product below is unchanged); w 0, but for moonTint's (2026-12-20: the y of the
+//   axis the sky turns about, water.glsl's SKY_AXIS). SKY only (the other modes do not read them). The functions
 //   use them only in a program built with ATMOSPHERE_TINTS defined (the composite always; the reflection's .TINTED builds, which run only
 //   while a colour the shader applies is picked: in session 8 the tint arithmetic alone cost the reflection pass 0.15 to 0.5 ms at 1440p,
 //   even with the tints at 1):
@@ -101,6 +102,13 @@ const float MOON_SHAFT_REACH = 2.5;
 const float MOON_SHAFT_THRESHOLD = 0.15;
 const float MOON_SHAFT_CLEAR_IN = 1.0;
 const float MOON_SHAFT_CLEAR_OUT = 5.0;
+//2026-12-20 (the round sun and moon at about their real size, water.glsl SUN_ROUND_RADIUS): a disc a few pixels wide casts almost no beams,
+// and the walk's steps jump over it. So the round discs' beams still come from a disc as wide as they were until then, with its light
+// (AtmosphereUniforms' disc slot), where the far clouds leave it: the composite leaves in a sky pixel's alpha how much of the sky they let
+// through, times SKY_OPEN_MARK, which is below water.glsl's REFLECT_MARK_MIN (no reflection). The mask's own light is held at
+// SHAFT_LIGHT_MAX (the old round disc's, about 57), so the small sun's few very bright pixels draw no dots along the walk
+const float SKY_OPEN_MARK = 0.0009;
+const float SHAFT_LIGHT_MAX = 64.0;
 
 //Modes (Atmosphere.sun.w)
 const float ATMOSPHERE_NONE = 0.0;

@@ -268,6 +268,10 @@ layout(location = 102) uniform vec4 soulSource12;
 layout(location = 103) uniform vec4 soulSource13;
 layout(location = 104) uniform vec4 soulSource14;
 layout(location = 105) uniform vec4 soulSource15;
+//2026-12-20, SnowSparkleMath: xyz the camera's position (x and z wrapped), w the strength (0: off; snowsparkle.glsl)
+layout(location = 106) uniform vec4 snowParams;
+//2026-12-20, FoliageLightMath: x the strength of the leaves' and plants' least light in the shade (0: off; foliagelight.glsl)
+layout(location = 107) uniform vec4 foliageParams;
 
 //Session 8 follow-up: a light source's glow in the colour of the light it casts (glowTint; the plain builds leave it)
 vec3 tintedGlow(vec3 glow) {
@@ -285,6 +289,8 @@ vec3 tintedGlow(vec3 glow) {
 #import <vulkanmod:visuals/post/lighting.glsl>
 //Session 15: water.glsl reads the moon's face at a pixel's footprint, the tangent of one pixel's angle at the screen's centre
 #define MOON_FACE_PIXEL (2.0*abs(invVanillaProj[1][1])/float(imageSize(sceneOut).y))
+//2026-12-20: the axis the sky turns about (AtmosphereUniforms.SKY_AXIS)
+#define SKY_AXIS vec3(0.0, atmosphereMoonTint.w, sqrt(max(1.0 - atmosphereMoonTint.w*atmosphereMoonTint.w, 0.0)))
 #import <vulkanmod:visuals/post/water.glsl>
 #import <vulkanmod:visuals/post/sunopen.glsl>
 //2026-11-25: the march reads the footprint's noise from auroraFootprintMap while it was written this frame
@@ -306,6 +312,8 @@ vec3 tintedGlow(vec3 glow) {
 #import <vulkanmod:visuals/post/wetground.glsl>
 #import <vulkanmod:visuals/post/footprint.glsl>
 #import <vulkanmod:visuals/post/snowglow.glsl>
+#import <vulkanmod:visuals/post/snowsparkle.glsl>
+#import <vulkanmod:visuals/post/foliagelight.glsl>
 #import <vulkanmod:visuals/post/wetclimate.glsl>
 #import <vulkanmod:visuals/post/blockreflect.glsl>
 #import <vulkanmod:visuals/post/ao.glsl>
@@ -1028,6 +1036,43 @@ vec3 weatherFogOver(Atmosphere a, vec3 lit, vec3 dir, float dist, float amount) 
     return mix(rainFog, lit, exp(-k*k*amount));
 }
 
+//2026-12-20 (foliagelight.glsl): the dark pixel lit at p, dist from the camera, lifted to the shade of the leaves around it where they are
+// nearer and around most of it; openLight the light of an open shade on a white texel, weight the strength's share by day. The taps turn from
+// pixel to pixel and frame to frame, so the TAA evens them
+vec3 foliageGapFill(vec3 lit, ivec2 p, ivec2 size, float dist, vec3 openLight, float weight) {
+    float texel = clamp(0.0625*float(size.y)/(dist*2.0*abs(invVanillaProj[1][1])), 1.0, FOLIAGE_TEXEL_PIXELS_MAX);
+    float turn = fract(interleavedGradientNoise(vec2(p)) + auroraParams.w);
+    vec3 sum = vec3(0.0);
+    float taken = 0.0, near = 0.0, sky = 15.0;
+    for (int i = 0; i < FOLIAGE_TAPS; i++) {
+        //The first taps reach all three rings: with no leaf among them there is no gap here (most dark pixels)
+        if (i == FOLIAGE_FIRST_TAPS && taken <= 0.0) {
+            return lit;
+        }
+        ivec2 q = clamp(p + ivec2(round(foliageGapTap(i, turn)*texel)), ivec2(0), size - 1);
+        vec4 c = texelFetch(mainColour, q, 0);
+        if (alphaCode(c.a) != LEAVES_ALPHA_CODE) {
+            continue;
+        }
+        float depth = texelFetch(mainDepth, q, 0).r;
+        float behind = dist - length(viewPosition(invVanillaProj, pixelUvGl(q, size), depth));
+        if (behind > 0.02 && behind < FOLIAGE_GAP_FAR) {
+            if (taken <= 0.0) {
+                vec3 light = terrainLightAt(q, depth);
+                sky = light.z > 0.5 ? light.x : 15.0;
+            }
+            sum += vanillaToScene(c.rgb);
+            taken += 1.0;
+            near += 1.0 - smoothstep(FOLIAGE_GAP_NEAR, FOLIAGE_GAP_FAR, behind);
+        }
+    }
+    if (taken <= 0.0) {
+        return lit;
+    }
+    float fill = foliageGap(near/float(FOLIAGE_TAPS))*weight*smoothstep(FOLIAGE_SKY_LOW, FOLIAGE_SKY_HIGH, sky);
+    return mix(lit, max(lit, sum/taken*openLight*FOLIAGE_GAP_FILL), fill);
+}
+
 //The composite of one pixel (main): colour is vanilla's there (or, for a translucent particle, its own colour, translucentParticle),
 // overdrawn whether something was drawn over the translucent terrain there (overdrawnAfterTranslucent); rgb the scene, a the mark
 vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
@@ -1096,11 +1141,12 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
         //2026-11-22: below the horizon the haze dims and greys downward (skyBelow), its glow under the sun and moon fading slower
         vec3 sky = skyBelow(a, dir, skyColour(a, dir), sunGlow(a, dir)) + sunDisc(a, dir, celestial) + moonDisc(a, dir, celestial) + stars;
         //2026-11-25: the clouds first, the aurora only where they leave it showing (AURORA_CLOUD_HIDDEN)
+        //2026-12-20: the alpha tells the light shafts how open the sky is here (atmosphere.glsl SKY_OPEN_MARK; no reflection mark)
         vec4 cloud = farClouds(a, dir, HAZE_MAX_DISTANCE, p);
         if (cloud.a < AURORA_CLOUD_HIDDEN) {
             sky += auroraScreen(dir, p);
         }
-        return vec4((sky*(1.0 - cloud.a) + cloud.rgb)*underwaterExposure(), 0.0);
+        return vec4((sky*(1.0 - cloud.a) + cloud.rgb)*underwaterExposure(), SKY_OPEN_MARK*clamp(1.0 - cloud.a, 0.0, 1.0));
     }
     float dist = length(view);
     vec3 world = toWorld*view;
@@ -1363,6 +1409,32 @@ vec4 compositeAt(ivec2 p, ivec2 size, vec4 colour, bool overdrawn) {
                 && dot(normalWorld, normalWorld) > 0.25) {
             vec3 base = hasAlbedo ? albedo : min(colour.rgb/max(lightmapDisplay(block, sky), vec3(SNOW_LIGHTMAP_MIN)), vec3(1.0));
             lit *= moonSnowGlow(base, normalWorld, dir, -a.sun.xyz, directShare, lighting.y*skyLight);
+        }
+        //2026-12-20 (snowsparkle.glsl): snow takes a calmer, cooler white in the sun and its grains sparkle
+        if (snowParams.w > 0.0 && passRan && !plant && !cloud && !emissive && kind == 0.0 && dot(normalWorld, normalWorld) > 0.25) {
+            if (fromLod ? lodSnow(texelFetch(lodLight, lodTexel(p, size), 0).r) : alphaCode(colour.a) == SNOW_ALPHA_CODE) {
+                float directLight = clamp(directShare, 0.0, 1.0);
+                float day = clamp(lightShade.w, 0.0, 1.0);
+                lit = sparkleTone(lit, directLight*day*min(snowParams.w, 1.0), lighting.w);
+                bool sunUp = atmosphereSun.y >= 0.0;
+                vec3 toLight = sunUp ? atmosphereSun.xyz : -atmosphereSun.xyz;
+                float grains = snowSparkle(snowParams.xyz + world - normalWorld*0.01, normalWorld, dir, toLight, dist, 2.0*abs(invVanillaProj[1][1])/float(size.y));
+                vec3 grainLight = sunUp ? mix(SPARKLE_COOL, lightSun.rgb, SPARKLE_SUN)*day : moonLightColour.rgb*(SPARKLE_MOON*max(moonLightColour.w, 0.0));
+                lit += grainLight*(grains*snowParams.w*SPARKLE_GAIN*directLight);
+            }
+        }
+        //2026-12-20 (foliagelight.glsl): leaves and plants keep a least light in the shade, and the dark gaps between leaves take their shade
+        if (foliageParams.x > 0.0 && passRan && !cloud && !emissive && kind == 0.0 && lightShade.w > 0.0) {
+            float day = clamp(lightShade.w, 0.0, 1.0);
+            bool leaves = fromLod ? lodLeaves(texelFetch(lodLight, lodTexel(p, size), 0).r) : alphaCode(colour.a) == LEAVES_ALPHA_CODE;
+            vec3 openLight = lightTint(0.0, lightSun.w*lightShade.w, lightSun.rgb, lightShade.rgb)*(shadeL*se);
+            if (leaves || plant) {
+                float weight = min(foliageParams.x*FOLIAGE_SHARE, 1.0)*day*smoothstep(FOLIAGE_SKY_LOW, FOLIAGE_SKY_HIGH, skyT);
+                lit *= foliageLift(hasAlbedo ? luminance(displayToLinear(albedo)) : -1.0, luminance(lightAll*perLight*ao)*shade,
+                        luminance(lightmapLinear(0.0, 15.0)*openLight), directShare, weight);
+            } else if (!fromLod && luminance(lit) < FOLIAGE_GAP_DARK*luminance(lightmapLinear(0.0, 15.0)*openLight)) {
+                lit = foliageGapFill(lit, p, size, dist, openLight, min(foliageParams.x, 1.0)*day);
+            }
         }
         //Session 20: caustics (caustics.glsl) on what lies under water and gets the sun: the floor seen through the surface from above (its
         // depth below the surface along the view), or with the camera under an open surface whatever lies below that surface's height

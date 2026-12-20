@@ -84,7 +84,8 @@ class DimensionSkiesTest {
         saved.moonSize = 80;
         saved.moonlight = 20;
         VisualsConfig shown = DimensionSkies.apply(saved, DimensionSkies.DEAD_CELLS_BRIDGE);
-        assertEquals(200, shown.moonSize);
+        assertEquals(CelestialUniforms.MOON_SIZE_MAX, shown.moonSize);
+        assertEquals(0.112f, WaterMath.MOON_ROUND_RADIUS * shown.moonSize / 100, 0.002f, "as big as before the moon's default shrank");
         assertEquals(100, shown.moonlight);
         assertEquals(0xFFB840, shown.colour(Colour.MOON) & 0xFFFFFF);
         assertEquals(0x3F6CC8, shown.colour(Colour.NIGHT_SKY) & 0xFFFFFF);

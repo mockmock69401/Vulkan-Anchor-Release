@@ -44,6 +44,12 @@ layout(location = 3) flat out float discardDistance;
 // (ice, packed and blue ice, stained glass and slime have other ids)
 const uint DH_WATER_MATERIAL = 12u;
 const uint LOD_WATER_BIT = 2048u;
+//2026-12-20: likewise DH's SNOW, for the composite's sparkling snow (snowsparkle.glsl)
+const uint DH_SNOW_MATERIAL = 8u;
+const uint LOD_SNOW_BIT = 4096u;
+//and its LEAVES, for their least light in the shade (foliagelight.glsl)
+const uint DH_LEAVES_MATERIAL = 1u;
+const uint LOD_LEAVES_BIT = 8192u;
 
 void main() {
     uint meta = vPosition.w;
@@ -62,7 +68,8 @@ void main() {
     uint lights = meta & 0xFFu;
     vertexColour = vec4(texelFetch(lightMap, ivec2(lights >> 4u, lights & 15u), 0).rgb, 1.0)*colour;
     //2026-10-19: the face above the light, for the lighting pass's LOD normal (DhVertexFormat.lightAttachment); 2026-11-13: the water bit
-    vertexLight = lights | ((vFace.y < 6u ? vFace.y + 1u : 0u) << 8u) | (vFace.x == DH_WATER_MATERIAL ? LOD_WATER_BIT : 0u);
+    vertexLight = lights | ((vFace.y < 6u ? vFace.y + 1u : 0u) << 8u) | (vFace.x == DH_WATER_MATERIAL ? LOD_WATER_BIT : 0u)
+            | (vFace.x == DH_SNOW_MATERIAL ? LOD_SNOW_BIT : 0u) | (vFace.x == DH_LEAVES_MATERIAL ? LOD_LEAVES_BIT : 0u);
     cameraOffset = pos;
     discardDistance = params.y;
     gl_Position = dhViewProjection*vec4(pos, 1.0);
