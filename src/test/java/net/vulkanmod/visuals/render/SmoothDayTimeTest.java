@@ -30,7 +30,17 @@ class SmoothDayTimeTest {
         SmoothDayTime s = new SmoothDayTime();
         assertEquals(0.3f, s.timeOfDay(0.3f, 1500, 0.5f, false, 0));
         assertTrue(Double.isNaN(s.clock()));
-        assertEquals(SmoothDayTime.timeOfDay(1500.5), s.timeOfDay(0.3f, 1500, 0.5f, true, FRAME), 1e-7f, "running: the first frame is the client's time");
+        assertEquals(SmoothDayTime.timeOfDay(1500.5), s.timeOfDay(vanilla(1500), 1500, 0.5f, true, FRAME), 1e-7f, "running: the first frame is the client's time");
+    }
+
+    /** 2026-12-20: a mod that bends the day (Ecliptic Seasons) keeps its own time of day, also between ticks and across noon. */
+    @Test
+    void aBentDayKeepsItsDistanceFromVanillas() {
+        SmoothDayTime s = new SmoothDayTime();
+        float bent = s.timeOfDay(vanilla(9000) - 0.03f, 9000, 0.5f, true, 0);
+        assertEquals(SmoothDayTime.timeOfDay(9000.5) - 0.03f, bent, 1e-6f);
+        s = new SmoothDayTime();
+        assertEquals(0.99f, s.timeOfDay(0.99f, 6000, 0, true, 0), 1e-6f);
     }
 
     @Test

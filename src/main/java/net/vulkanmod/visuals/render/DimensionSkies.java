@@ -85,7 +85,7 @@ public final class DimensionSkies {
             Colour.CLOUDS, 0x8CA4D2, Colour.MOON, 0xFFB840, Colour.STARS, 0xC8DAFF, Colour.SUNSET, 0xE890B0, Colour.SHADE_LIGHT, 0x9AB2E2,
             Colour.WATER, 0xB87898), c -> {
         //the walls stand in layers of blue haze, brighter than an overworld night (the dimension has no sky light)
-        c.moonSize = CelestialUniforms.SIZE_MAX;
+        c.moonSize = CelestialUniforms.MOON_SIZE_MAX;
         c.moonlight = PostProcessSettings.STRENGTH_MAX;
         //2026-12-13: 140 and 90 left the floor in the walls' moon shadow near black
         c.exposure = 190;

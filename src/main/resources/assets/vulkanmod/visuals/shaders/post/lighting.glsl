@@ -90,6 +90,10 @@ const int METAL_ALPHA_CODE = 246;
 const int POLISHED_ALPHA_CODE = 245;
 //2026-11-24: FoliageMarker.FIRE_ALPHA (a fire's quads: a light source; the Anime Nether's cel fire, netherlook.glsl)
 const int FIRE_ALPHA_CODE = 243;
+//2026-12-20: FoliageMarker.SNOW_ALPHA (snow, its layers and powder snow: snowsparkle.glsl)
+const int SNOW_ALPHA_CODE = 242;
+//2026-12-20: FoliageMarker.LEAVES_ALPHA (leaves, by terrain.vsh: foliagelight.glsl)
+const int LEAVES_ALPHA_CODE = 241;
 
 //boundary 3.9: the weight of the texel at offset (i, j) whose view distance is sampleDist, for a centre at centreDist. A tent in space
 // ((BLUR_RADIUS+1)^2 at the centre) times a falloff in the distance difference relative to the centre's distance.
@@ -221,6 +225,20 @@ const uint LOD_WATER_BIT = 2048u;
 
 bool lodWater(uint packed) {
     return (packed & LOD_WATER_BIT) != 0u;
+}
+
+//2026-12-20: bit 12 is set where DH drew snow (DH's SNOW material)
+const uint LOD_SNOW_BIT = 4096u;
+
+bool lodSnow(uint packed) {
+    return (packed & LOD_SNOW_BIT) != 0u;
+}
+
+//and bit 13 where it drew leaves
+const uint LOD_LEAVES_BIT = 8192u;
+
+bool lodLeaves(uint packed) {
+    return (packed & LOD_LEAVES_BIT) != 0u;
 }
 
 //Blocks are axis aligned: a normal close to an axis is that axis (stable across the face, no depth noise)

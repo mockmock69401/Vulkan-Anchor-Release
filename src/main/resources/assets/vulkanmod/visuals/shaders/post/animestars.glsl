@@ -75,14 +75,17 @@ const mat3 ANIME_TURN_BIG = mat3(-0.177780, 0.248293, 0.952232, -0.983941, -0.02
 //AnimeSkyMap.ANIME_MAP_SCALE: the band's glow over the map's r squared
 const float ANIME_MAP_SCALE = 1.3;
 
-//dir in the stars' frame: the sun's direction goes to straight up (vanilla's stars and sun turn together about the z axis)
+//dir in the stars' frame: the sun's side of the axis goes to straight up, the axis to z (vanilla's stars and sun turn together about the z
+// axis; 2026-12-20: about water.glsl's SKY_AXIS)
 vec3 animeSkyDir(vec3 dir, vec3 sun) {
-    float l = length(sun.xy);
+    vec3 axis = SKY_AXIS;
+    vec3 up = sun - axis*dot(sun, axis);
+    float l = length(up);
     if (!(l > 1e-4)) {
         return dir;
     }
-    vec2 s = sun.xy/l;
-    return vec3(s.y*dir.x - s.x*dir.y, s.x*dir.x + s.y*dir.y, dir.z);
+    up /= l;
+    return vec3(dot(dir, cross(up, axis)), dot(dir, up), dot(dir, axis));
 }
 
 //The fade toward the horizon for a world direction's y

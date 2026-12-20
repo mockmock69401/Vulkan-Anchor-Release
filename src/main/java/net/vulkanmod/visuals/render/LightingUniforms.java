@@ -69,6 +69,16 @@ public final class LightingUniforms {
                     this.blockReflections, this.blockLightTint, this.moonLightTint, this.sunLightTint, this.shadeTint, reach, this.caveTint);
         }
 
+        /** 2026-12-20: the same values with the shade's colour times brightness (PostProcessSettings.shadeBrightness; 1: as it was). */
+        public Values withShadeBrightness(float brightness) {
+            float[] d = this.shadeTint;
+            return new Values(this.on, this.invVanillaProjection, this.invLodProjection, this.projection, this.sunView, this.lodValid, this.aoStrength,
+                    this.sunWeight, this.upView, this.vanillaCopies, this.waterStrength, this.waterAmbient, this.cameraYFrac, this.lightSun,
+                    this.sunHeightTerm, this.sunUp, this.blockDay, this.eastView, this.blockLightColour, this.moonLight, this.blockGlow,
+                    this.blockReflections, this.blockLightTint, this.moonLightTint, this.sunLightTint,
+                    new float[]{d[0] * brightness, d[1] * brightness, d[2] * brightness}, this.lightReach, this.caveTint);
+        }
+
         public void writeLighting(LooseUniformWriter w) {
             this.writeLighting(w, false);
         }

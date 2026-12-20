@@ -20,6 +20,8 @@ final class SmoothDayTime {
     /** The longest frame the clock counts (a pause or a hitch does not move it further). */
     static final double MAX_FRAME_SECONDS = 0.25;
     static final double TICKS_PER_SECOND = 20;
+    /** A time of day within this of vanilla's is vanilla's own rounding. */
+    static final double BEND_MIN = 1e-5;
 
     private double clock = Double.NaN, rate = TICKS_PER_SECOND, lastTarget;
     private long lastNanos;
@@ -57,7 +59,14 @@ final class SmoothDayTime {
         }
         this.lastTarget = target;
         this.lastNanos = nanos;
-        return timeOfDay(this.clock);
+        //2026-12-20: a mod that bends the day (Ecliptic Seasons: longer days in summer, Level.getTimeOfDay overwritten) keeps its own time of
+        // day: the shadows take its distance from vanilla's, or they would fall away from the sun it draws
+        double bend = vanilla - timeOfDay((double) dayTime);
+        bend -= Math.rint(bend);
+        float t = timeOfDay(this.clock);
+        if (Math.abs(bend) < BEND_MIN) return t;
+        double bent = t + bend;
+        return (float) (bent - Math.floor(bent));
     }
 
     /** The clock in day-time ticks (NaN while the shadows keep vanilla's value); for tests. */

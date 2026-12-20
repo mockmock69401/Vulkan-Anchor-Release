@@ -6,7 +6,7 @@ import org.joml.Vector3f;
  * P7j design 3.1, 3.2: this frame's sun views, made in frame() before the LOD passes. None when P7d's sun shading is off
  * (not chosen, night or rain: dayFactor 0, a cave: sky exposure 0) or the setting is off.
  * <p>2026-11-18: at night the views are the moon's (MoonShadowMath), none at new moon or with the moon below the horizon. timeOfDay is
- * the light's time of day (MoonShadowMath.lightTime: the moon's is half a day on), which the maps' sun steps and the entity map follow.
+ * the shadows' time of day, which the maps' sun steps and the entity map follow (EndStarLight.toward gives their light at it).
  */
 public record ShadowFrame(long serial, ShadowMath.Cascade near, ShadowMath.Cascade far, boolean farDue, float timeOfDay, ShadowMath.Cascade close,
                           long refreshNanos) {
@@ -41,12 +41,11 @@ public record ShadowFrame(long serial, ShadowMath.Cascade near, ShadowMath.Casca
                                  double cameraX, double cameraY, double cameraZ, int frameId, float moonStrength) {
         if (!sunChosen || !setting || skyExposure < MIN_EXPOSURE) return null;
         if (!(MoonShadowMath.weight(timeOfDay, rain, moonStrength) > 0)) return null;
-        float lightTime = MoonShadowMath.lightTime(timeOfDay);
-        Vector3f light = SunMath.sunDirection(lightTime);
+        Vector3f light = MoonShadowMath.lightDirection(timeOfDay);
         return new ShadowFrame(serial, ShadowMath.cascade(light, cameraX, cameraY, cameraZ, ShadowMath.NEAR_RADIUS, ShadowMath.NEAR_WIDTH,
                 ShadowMath.NEAR_HEIGHT),
                 ShadowMath.cascade(light, cameraX, cameraY, cameraZ, ShadowMath.FAR_RADIUS, ShadowMath.FAR_WIDTH, ShadowMath.FAR_HEIGHT), Math.floorMod(frameId, ShadowMath.FAR_INTERVAL) == 0,
-                lightTime, ShadowMath.cascade(light, cameraX, cameraY, cameraZ, ShadowMath.CLOSE_RADIUS, ShadowMath.CLOSE_WIDTH,
+                timeOfDay, ShadowMath.cascade(light, cameraX, cameraY, cameraZ, ShadowMath.CLOSE_RADIUS, ShadowMath.CLOSE_WIDTH,
                 ShadowMath.CLOSE_HEIGHT));
     }
 }

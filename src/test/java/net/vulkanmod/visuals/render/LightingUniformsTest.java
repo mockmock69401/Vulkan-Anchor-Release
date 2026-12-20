@@ -151,6 +151,24 @@ class LightingUniformsTest {
         assertTrue(d[2] > 1 && d[0] < 1, "a blue shade is bluer");
     }
 
+    /** 2026-12-20: the shade brightness multiplies the shade's colour alone (slot 23 rgb); 1 writes the bytes it wrote before. */
+    @Test
+    void theShadeBrightnessLiftsTheShadeAlone() {
+        LightingUniforms.Values v = LightingUniforms.compute(FULL, BOTH, frame(SERIAL, NOON, lookingUp()), SERIAL, true, 1, true);
+        LooseUniformWriter plain = writer("postSceneCopy"), same = writer("postSceneCopy"), lifted = writer("postSceneCopy"), probe = writer("postSceneCopy");
+        v.writeCopy(plain);
+        v.withShadeBrightness(1).writeCopy(same);
+        assertEquals(plain.buffer(), same.buffer(), "100 changes no byte");
+        v.withShadeBrightness(2.1f).writeCopy(lifted);
+        float[] l = v.lightSun();
+        v.writeCopy(probe);
+        probe.putVec4(LightingUniforms.COPY_LIGHT_SHADE, l[5] * 2.1f, l[6] * 2.1f, l[7] * 2.1f, l[4]);
+        assertEquals(probe.buffer(), lifted.buffer());
+        assertFalse(plain.buffer().equals(lifted.buffer()));
+        assertEquals(0.5f, v.withShadeBrightness(2.1f).withLightReach(0.5f).lightReach(), 0);
+        assertEquals(v.shadeTint()[0] * 2.1f, v.withShadeBrightness(2.1f).withLightReach(0.5f).shadeTint()[0], 0);
+    }
+
     /** Looking straight up, world up is straight ahead: (0, 0, -1) in view space, as the noon sun. */
     @Test
     void worldUpIsInViewSpace() {

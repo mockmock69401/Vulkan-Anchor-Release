@@ -1,6 +1,8 @@
 package net.vulkanmod.visuals.render;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -74,8 +76,15 @@ public final class FoliageMarker {
      * reflection (blockreflect.glsl). After the emissive mark; a quad without directional shade keeps the plant mark.
      */
     public static final float METAL_ALPHA = 246.25f / 255f, POLISHED_ALPHA = 245.25f / 255f;
-    /** smoothKind's answers: a block that is neither, polished stone and the like, metal. */
-    public static final int ROUGH = 0, POLISHED = 1, METAL = 2;
+    /**
+     * 2026-12-20: 242 for snow's shaded quads (the block, its layers, powder snow), which the composite gives its grains (snowsparkle.glsl).
+     * Free at both stages, as FIRE_ALPHA is.
+     */
+    public static final float SNOW_ALPHA = 242.25f / 255f;
+    /** smoothKind's answers: a block that is none of them, polished stone and the like, metal, snow. */
+    public static final int ROUGH = 0, POLISHED = 1, METAL = 2, SNOW = 3;
+    /** Snow by registry name (any namespace): snow and its layers, blocks, slabs, stairs and bricks; not a cauldron of it or a snowy block. */
+    static final Pattern SNOW_NAMES = Pattern.compile("(powder_|packed_|fresh_)?snow(_(block|layer|pile|slab|stairs|wall|bricks?|brick_(slab|stairs|wall)))?");
     /**
      * Metal by registry name (any namespace, so modded storage blocks count): unweathered copper, the metal blocks, iron's doors,
      * trapdoors and bars, chains, anvils, weighted pressure plates, cauldrons and hoppers.
@@ -88,8 +97,8 @@ public final class FoliageMarker {
             + "|.*_glazed_terracotta|(crying_)?obsidian|packed_ice|blue_ice|(diamond|emerald|lapis|amethyst)_block|prismarine_brick.*|dark_prismarine.*");
     private static final Map<Block, Integer> SMOOTH_KINDS = new ConcurrentHashMap<>();
     /**
-     * Wind (2026-10-21): vertex-only marks terrain.vsh reads and turns back into the plant mark (SWAY, SWAY_HIGH) or into 1 (LEAF)
-     * before the fragment stage, so the main colour's alpha keeps its meaning. A plant vertex above its block's base is SWAY (height
+     * Wind (2026-10-21): vertex-only marks terrain.vsh reads and turns back into the plant mark (SWAY, SWAY_HIGH) or into
+     * LEAVES_ALPHA (LEAF; 1 until 2026-12-20) before the fragment stage, so the main colour's alpha keeps its meaning. A plant vertex above its block's base is SWAY (height
      * 1), the top of a double plant's upper half SWAY_HIGH (height 2); leaves sway as a whole block. The base stays ALPHA (height 0).
      */
     public static final float SWAY_ALPHA = 250.25f / 255f, SWAY_HIGH_ALPHA = 249.25f / 255f, LEAF_ALPHA = 248.25f / 255f;
@@ -108,6 +117,11 @@ public final class FoliageMarker {
     public static final int HANG_BASE = 144, HANG_LEVELS = 24, HANG_REACH = 12;
     public static final float HANG_STEP = 0.25f;
     static final float[] HANG_MARKS = {1.0f, 254.25f / 255f, 253.25f / 255f, 246.25f / 255f};
+    /**
+     * 2026-12-20: 241 for leaves, the mark terrain.vsh turns LEAF_ALPHA into (it left the vertex stage as 1): the composite keeps a least
+     * light on them in the shade (foliagelight.glsl). No vertex carries it.
+     */
+    public static final float LEAVES_ALPHA = 241.25f / 255f;
     /** A plant vertex this far above its block's base (blocks) is above the base. */
     public static final float BASE_MARGIN = 0.01f;
     /** Whether the block the chunk build thread is drawing emits light (set as BlockRenderer.renderBatched starts). */
@@ -115,6 +129,8 @@ public final class FoliageMarker {
     private static final ThreadLocal<boolean[]> FIRE = ThreadLocal.withInitial(() -> new boolean[1]);
     /** The smooth kind of the block the chunk build thread is drawing. */
     private static final ThreadLocal<int[]> SMOOTH = ThreadLocal.withInitial(() -> new int[1]);
+    /** 2026-12-20: the snow's texture in a snow block that also draws another one (snowSprite); null: all of the block is what SMOOTH says. */
+    private static final ThreadLocal<TextureAtlasSprite[]> SNOW_SPRITE = ThreadLocal.withInitial(() -> new TextureAtlasSprite[1]);
     /** The wind kind of the block the chunk build thread is drawing, and for a hanging one how many hanging blocks are above it. */
     private static final ThreadLocal<int[]> SWAY = ThreadLocal.withInitial(() -> new int[2]);
 
@@ -145,10 +161,36 @@ public final class FoliageMarker {
         SMOOTH.get()[0] = kind;
     }
 
-    /** A block's smooth kind by its registry path (METAL_NAMES, POLISHED_NAMES). */
+    /**
+     * 2026-12-20: Snow! Real Magic puts a plant into the snow around it: one
+     * block, named snow, that draws both. Such a block (it keeps the plant in a block entity) is snow only where it draws the texture the snow
+     * layers have: that one here, null for any other block.
+     */
+    public static void setSnowSprite(TextureAtlasSprite sprite) {
+        SNOW_SPRITE.get()[0] = sprite;
+    }
+
+    /** The texture of the snow layers for a snow block that holds another block, else null. */
+    public static TextureAtlasSprite snowSprite(BlockState state) {
+        if (!state.hasBlockEntity() || smoothKind(state) != SNOW) return null;
+        return Minecraft.getInstance().getModelManager().getBlockModelShaper().getParticleIcon(Blocks.SNOW.defaultBlockState());
+    }
+
+    /** Whether a quad of the block this thread draws, its middle at (u, v) in the block atlas, is no snow although its block is. */
+    public static boolean besideSnow(float u, float v) {
+        TextureAtlasSprite s = SNOW_SPRITE.get()[0];
+        return s != null && SMOOTH.get()[0] == SNOW && outside(u, v, s.getU0(), s.getV0(), s.getU1(), s.getV1());
+    }
+
+    static boolean outside(float u, float v, float u0, float v0, float u1, float v1) {
+        return !(u >= u0 && u <= u1 && v >= v0 && v <= v1);
+    }
+
+    /** A block's smooth kind by its registry path (METAL_NAMES, SNOW_NAMES, POLISHED_NAMES). */
     public static int smoothKind(String path) {
         if (path == null) return ROUGH;
         if (METAL_NAMES.matcher(path).matches()) return METAL;
+        if (SNOW_NAMES.matcher(path).matches()) return SNOW;
         return POLISHED_NAMES.matcher(path).matches() ? POLISHED : ROUGH;
     }
 
@@ -169,13 +211,16 @@ public final class FoliageMarker {
 
     /** The mark for the block this thread is drawing: a light source's, else a smooth block's, else as alpha(quad, alpha). */
     public static float markedAlpha(Object quad, float alpha) {
-        return alpha(quad, alpha, EMISSIVE.get()[0], SMOOTH.get()[0]);
+        int smooth = SMOOTH.get()[0];
+        TextureAtlasSprite snow = SNOW_SPRITE.get()[0];
+        if (smooth == SNOW && snow != null && quad instanceof BakedQuad q && q.getSprite() != snow) smooth = ROUGH;
+        return alpha(quad, alpha, EMISSIVE.get()[0], smooth);
     }
 
-    /** As alpha(quad, alpha, emissive), METAL_ALPHA or POLISHED_ALPHA for a smooth block's shaded quads that are no light source's. */
+    /** As alpha(quad, alpha, emissive), METAL_ALPHA, SNOW_ALPHA or POLISHED_ALPHA for a smooth (or snow) block's shaded quads that are no light source's. */
     public static float alpha(Object quad, float alpha, boolean emissive, int smooth) {
         if (!emissive && smooth != ROUGH && !(quad instanceof BakedQuad q && !q.isShade())) {
-            return smooth == METAL ? METAL_ALPHA : POLISHED_ALPHA;
+            return smooth == METAL ? METAL_ALPHA : smooth == SNOW ? SNOW_ALPHA : POLISHED_ALPHA;
         }
         return alpha(quad, alpha, emissive);
     }

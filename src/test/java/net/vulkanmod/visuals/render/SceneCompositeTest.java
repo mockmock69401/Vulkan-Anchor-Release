@@ -388,7 +388,7 @@ class SceneCompositeTest {
         //Not in the open air
         assertEquals(1f, SceneCompositeMath.underwaterExposure(scene(DEFAULT, frame(NOON), true, true, 1)[SceneCompositeMath.LOOK]));
         assertTrue(COMP.contains("vec3 shown = lit*underwaterExposure();"));
-        assertTrue(COMP.contains("return vec4((sky*(1.0 - cloud.a) + cloud.rgb)*underwaterExposure(), 0.0);"));
+        assertTrue(COMP.contains("return vec4((sky*(1.0 - cloud.a) + cloud.rgb)*underwaterExposure(), SKY_OPEN_MARK*clamp(1.0 - cloud.a, 0.0, 1.0));"));
         //The shader takes the haze from W4 only (no fog of its own)
         assertTrue(COMP.contains("float amount = hazeAmount(a, known && !cloud ? hazeSky : 1.0, fromLod);"));
         assertTrue(COMP.contains("applyHazeOpen(a, lit, dir, dist, amount, sunOpen)"));

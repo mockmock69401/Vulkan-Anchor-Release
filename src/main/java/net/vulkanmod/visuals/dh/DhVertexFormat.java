@@ -38,6 +38,10 @@ public final class DhVertexFormat {
     public static final int MATERIAL_WATER = 12;
     /** The LOD light attachment's water bit, above the light byte and the face (index + 1 in bits 8-10). */
     public static final int LIGHT_WATER_BIT = 1 << 11;
+    /** 2026-12-20: DH's block material id for snow (EDhApiBlockMaterial.SNOW) and its bit, for the sparkling snow (snowsparkle.glsl). */
+    public static final int MATERIAL_SNOW = 8, LIGHT_SNOW_BIT = 1 << 12;
+    /** 2026-12-20: and for leaves (EDhApiBlockMaterial.LEAVES), for their least light in the shade (foliagelight.glsl). */
+    public static final int MATERIAL_LEAVES = 1, LIGHT_LEAVES_BIT = 1 << 13;
 
     private DhVertexFormat() {
     }
@@ -90,10 +94,12 @@ public final class DhVertexFormat {
 
     /**
      * 2026-11-13 (session 17: far ice in DH's range was drawn as water): as above, and LIGHT_WATER_BIT where the material is DH's WATER
-     * (MATERIAL_WATER), the bit the lighting pass tells LOD water from LOD ice, glass and slime by (terrain.vert's vertexLight).
+     * (MATERIAL_WATER), the bit the lighting pass tells LOD water from LOD ice, glass and slime by (terrain.vert's vertexLight). 2026-12-20: LIGHT_SNOW_BIT
+     * where it is SNOW, LIGHT_LEAVES_BIT where it is LEAVES.
      */
     public static int lightAttachment(int meta, int normalIndex, int material) {
-        return lightAttachment(meta, normalIndex) | (material == MATERIAL_WATER ? LIGHT_WATER_BIT : 0);
+        return lightAttachment(meta, normalIndex) | (material == MATERIAL_WATER ? LIGHT_WATER_BIT : 0)
+                | (material == MATERIAL_SNOW ? LIGHT_SNOW_BIT : 0) | (material == MATERIAL_LEAVES ? LIGHT_LEAVES_BIT : 0);
     }
 
     /** One axis's 2-bit code: bit 0 moves the corner, bit 1 makes it negative. */

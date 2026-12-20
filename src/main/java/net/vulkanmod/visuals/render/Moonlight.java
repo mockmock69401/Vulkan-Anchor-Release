@@ -22,7 +22,7 @@ public final class Moonlight {
      * when the dimension has sky light, no lightning flashes, and the post-process runs. Unchanged while the sun is up.
      */
     public static float skyFactor(float vanilla, float moonlight, float timeOfDay, float rain, float thunder, boolean applies) {
-        float sunY = SunMath.sunDirection(timeOfDay).y;
+        float sunY = SunMath.vanillaHeight(timeOfDay);//2026-12-20: vanilla's factor, in step with vanilla's darkening whatever the sun's path
         if (!applies || sunY >= 0) return vanilla;
         float floor = FLOOR_MAX * clamp01(moonlight);
         float horizon = vanillaAtHorizon(rain, thunder);

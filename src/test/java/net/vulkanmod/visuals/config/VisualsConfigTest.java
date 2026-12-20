@@ -29,7 +29,7 @@ class VisualsConfigTest {
              "taa": true, "dhLods": true, "dhShadows": true, "preset": 5, "colourSunset": 16724838, "pbr": false, "pbrNormalStrength": 150,
              "pbrReflections": true, "pbrParallax": true, "colourSunlight": 16744512, "colourShadeLight": 8438015, "cloudStyle": 2, "sunSize": 70, "moonSize": 150, "snowType": 1, "snowSize": 150, "snowAmount": 60,
              "rainType": 2, "rainSize": 80, "rainAmount": 140, "starCount": 250, "starSize": 60, "starBrightness": 180, "starType": 1,
-             "particleSmokeType": 1, "particleSmokeSize": 150, "particleFlamesAmount": 50, "particleMagicBrightness": 160, "colourParticleDrips": 4227327, "halfResEffects": true, "softShadows": 60, "wetGround": 40, "stormWeather": 150, "footprints": 60, "revision": 32}
+             "particleSmokeType": 1, "particleSmokeSize": 150, "particleFlamesAmount": 50, "particleMagicBrightness": 160, "colourParticleDrips": 4227327, "halfResEffects": true, "softShadows": 60, "wetGround": 40, "stormWeather": 150, "footprints": 60, "shadeBrightness": 160, "snowSparkle": 40, "foliageLight": 70, "revision": 36}
             """;
 
     private static List<Field> settingFields() {
@@ -58,6 +58,8 @@ class VisualsConfigTest {
             java.util.Map.entry("sun_glow", 50), java.util.Map.entry("sunset_light", 50), java.util.Map.entry("light_shafts", 50),
             java.util.Map.entry("moonlight", 50), java.util.Map.entry("light_colour", 70), java.util.Map.entry("block_light_colour", 70),
             java.util.Map.entry("fsr_sharpness", 50),
+            //2026-12-20: the sparkling snow and the foliage's least light are the Ethereal palette's
+            java.util.Map.entry("snow_sparkle", 0), java.util.Map.entry("foliage_light", 0),
             //2026-12-14: the distance haze lowered for clearer far views
             java.util.Map.entry("distance_haze", 55));
     /** 2026-11-22: the meteors' speed curve, a cubic bezier's control points (ease-out), not percentages of a default. */
@@ -307,5 +309,46 @@ class VisualsConfigTest {
                 assertTrue(json.has(key + ".tooltip") && !json.get(key + ".tooltip").getAsString().isBlank(), lang + " tooltip " + key);
             }
         }
+    }
+
+    /**
+     * 2026-12-20: a file at the old default 100
+     * takes the new sizes; one picked by hand looks as it did, in the new percent, once.
+     */
+    @Test
+    void anOlderFilesSunAndMoonSizes(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("v.json");
+        Files.writeString(f, "{\"sunSize\": 100, \"moonSize\": 100, \"revision\": 34}");
+        VisualsConfig c = VisualsConfig.read(f);
+        assertEquals(100, c.sunSize);
+        assertEquals(100, c.moonSize);
+        Files.writeString(f, "{\"sunSize\": 70, \"moonSize\": 150, \"revision\": 34}");
+        c = VisualsConfig.read(f);
+        assertEquals(0.06f * 0.7f, net.vulkanmod.visuals.render.WaterMath.SUN_ROUND_RADIUS * c.sunSize / 100, 5e-4f);
+        assertEquals(0.056f * 1.5f, net.vulkanmod.visuals.render.WaterMath.MOON_ROUND_RADIUS * c.moonSize / 100, 1.6e-3f);
+        Files.writeString(f, "{\"sunSize\": " + c.sunSize + ", \"moonSize\": " + c.moonSize + ", \"revision\": 36}");
+        VisualsConfig again = VisualsConfig.read(f);
+        assertEquals(c.sunSize, again.sunSize, "once");
+        assertEquals(c.moonSize, again.moonSize);
+    }
+
+    /** 2026-12-20: what revision 35 drew at the sun's 250% and the moon's 180% is 100% now; another size picked there looks as it did. */
+    @Test
+    void revision35sSunAndMoonSizes(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("v.json");
+        Files.writeString(f, "{\"sunSize\": 250, \"moonSize\": 180, \"revision\": 35}");
+        VisualsConfig c = VisualsConfig.read(f);
+        assertEquals(100, c.sunSize);
+        assertEquals(100, c.moonSize);
+        assertEquals(0.0093f * 2.5f, net.vulkanmod.visuals.render.WaterMath.SUN_ROUND_RADIUS, 1e-6f);
+        assertEquals(0.017f * 1.8f, net.vulkanmod.visuals.render.WaterMath.MOON_ROUND_RADIUS, 1e-6f);
+        Files.writeString(f, "{\"sunSize\": 100, \"moonSize\": 100, \"revision\": 35}");
+        c = VisualsConfig.read(f);
+        assertEquals(100, c.sunSize, "untouched: the new default");
+        assertEquals(100, c.moonSize);
+        Files.writeString(f, "{\"sunSize\": 50, \"moonSize\": 660, \"revision\": 35}");
+        c = VisualsConfig.read(f);
+        assertEquals(20, c.sunSize);
+        assertEquals(370, c.moonSize);
     }
 }

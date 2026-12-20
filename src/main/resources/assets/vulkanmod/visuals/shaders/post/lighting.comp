@@ -137,7 +137,8 @@ float facing(float nDotL) {
 
 //2026-10-21 (CTE2: a trunk's north or south face flickered while the sun moved): vanilla's sun turns in the world's x-y plane, so on
 // north and south faces N.L is 0 but for rounding, whose sign changed from frame to frame and switched the face's sun lookup (and
-// with it the sky light's lift) on and off. Within GRAZING_NDOTL of 0 a face is grazed: N.L counts as 0 and it is looked up
+// with it the sky light's lift) on and off (2026-12-20: on the paths of SunOrbit the sun passes north and south faces too, so there they are
+// grazed for a moment only). Within GRAZING_NDOTL of 0 a face is grazed: N.L counts as 0 and it is looked up
 const float GRAZING_NDOTL = 0.002;
 
 float grazingNDotL(float nDotL) {

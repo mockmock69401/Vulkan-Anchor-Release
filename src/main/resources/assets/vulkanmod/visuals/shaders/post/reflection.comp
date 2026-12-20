@@ -109,6 +109,8 @@ layout(location = 38) uniform vec4 eyeView;
 #import <vulkanmod:visuals/post/lighting.glsl>
 //Session 15: water.glsl reads the moon's face at a pixel's footprint, the tangent of one pixel's angle at the screen's centre
 #define MOON_FACE_PIXEL (2.0*abs(invVanillaProj[1][1])/float(imageSize(sceneOut).y))
+//2026-12-20: the axis the sky turns about (AtmosphereUniforms.SKY_AXIS)
+#define SKY_AXIS vec3(0.0, atmosphereMoonTint.w, sqrt(max(1.0 - atmosphereMoonTint.w*atmosphereMoonTint.w, 0.0)))
 #import <vulkanmod:visuals/post/water.glsl>
 #import <vulkanmod:visuals/post/aurora.glsl>
 #import <vulkanmod:visuals/post/blockreflect.glsl>

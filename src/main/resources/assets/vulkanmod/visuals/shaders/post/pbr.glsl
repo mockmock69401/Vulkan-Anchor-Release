@@ -215,7 +215,7 @@ float pbrScatter(float direct, float sss, float visibility) {
 
 //2026-11-16 (session 16b): the visibility
 // pbrScatter takes. The lighting pass looks up every face toward the sun or grazed by it (lighting.comp's GRAZING_NDOTL; vanilla's sun
-// turns in the x-y plane, so north and south faces are grazed all day) and writes 0 both there in shadow and on a face turned away,
+// turns in the x-y plane, so north and south faces are grazed all day; on another path, SunOrbit, for a moment) and writes 0 both there in shadow and on a face turned away,
 // which it does not look up. Every 0 counted as "not looked up" and took the sky light's estimate: a grazed face in shadow scattered the
 // full sun and only the penumbra between its shadow and its light stayed dark, a line along the sun's direction (Faithful's sand
 // scatters, b 119..129). Now the estimate stands in only on a face turned away

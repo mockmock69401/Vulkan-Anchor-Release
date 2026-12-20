@@ -46,9 +46,9 @@ public final class EndStarLight {
         return fixed != null;
     }
 
-    /** The shadow maps' light at the light's time of day: the star's while it casts, else the sun's (SunMath.sunDirection). */
-    public static Vector3f toward(float lightTime) {
+    /** The shadow maps' light at a time of day: the star's while it casts, else the sun's or at night the moon's (MoonShadowMath). */
+    public static Vector3f toward(float timeOfDay) {
         Vector3f f = fixed;
-        return f != null ? new Vector3f(f) : SunMath.sunDirection(lightTime);
+        return f != null ? new Vector3f(f) : MoonShadowMath.lightDirection(timeOfDay);
     }
 }
