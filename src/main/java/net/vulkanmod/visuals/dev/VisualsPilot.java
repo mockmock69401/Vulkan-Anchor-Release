@@ -377,11 +377,13 @@ public final class VisualsPilot {
                     return 0;
                 }
                 case "screen" -> {
-                    this.pausedByScript = arg.equals("pause");
+                    this.pausedByScript = arg.equals("pause") || arg.equals("pausebare");
                     switch (arg) {
                         case "select" -> mc.setScreen(new SelectWorldScreen(new TitleScreen()));
                         case "title" -> mc.setScreen(new TitleScreen());
                         case "pause" -> mc.pauseGame(false);
+                        //2026-12-21: paused without the menu (F3+Esc), so no menu blur covers the level in pixel comparisons
+                        case "pausebare" -> mc.setScreen(new net.minecraft.client.gui.screens.PauseScreen(false));
                         case "close" -> mc.setScreen(null);
                         //2026-12-14: our settings screen, as vanilla's Video Settings button opens it
                         case "video" -> mc.setScreen(new net.vulkanmod.config.gui.VOptionScreen(Component.literal("Video Setting"), mc.screen));

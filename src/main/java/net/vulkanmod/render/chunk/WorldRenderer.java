@@ -481,6 +481,7 @@ public class WorldRenderer {
 
     public void renderBlockEntities(PoseStack poseStack, double camX, double camY, double camZ,
                                     Long2ObjectMap<SortedSet<BlockDestructionProgress>> destructionProgress, float gameTime) {
+        net.vulkanmod.compat.create.CreateInstancing.beginBlockEntities();
         MultiBufferSource bufferSource = this.renderBuffers.bufferSource();
         VFrustum frustum = this.sectionGraph.getFrustum();
 
@@ -538,6 +539,7 @@ public class WorldRenderer {
                 }
             }
         }
+        net.vulkanmod.compat.create.CreateInstancing.endBlockEntities();
     }
 
     public void scheduleGraphUpdate() {

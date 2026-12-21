@@ -68,9 +68,15 @@ class TaaTest {
             minY = Math.min(minY, o[1]);
             maxY = Math.max(maxY, o[1]);
         }
-        //2026-10-28: the pattern spans JITTER_SCALE of a pixel (0.5: half the box, a sharper canopy)
-        assertTrue(maxX - minX > 0.6f * TaaMath.JITTER_SCALE && maxY - minY > 0.6f * TaaMath.JITTER_SCALE);
-        assertTrue(maxX - minX < TaaMath.JITTER_SCALE && maxY - minY < TaaMath.JITTER_SCALE, "within JITTER_SCALE of a pixel");
+        //2026-12-21: two points on the anti-diagonal, JITTER_SCALE of a pixel apart on each axis, taken in turn (the far flicker standing still)
+        assertEquals(2, n);
+        assertEquals(TaaMath.JITTER_SCALE, maxX - minX, 1e-6f);
+        assertEquals(TaaMath.JITTER_SCALE, maxY - minY, 1e-6f);
+        for (int i = 0; i < n; i++) {
+            float[] o = TaaJitter.offset(i), next = TaaJitter.offset(i + 1);
+            assertEquals(-o[0], o[1], 1e-6f, "on the anti-diagonal");
+            assertArrayEquals(new float[]{-o[0], -o[1]}, next, 1e-6f, "each frame the opposite point");
+        }
     }
 
     @Test

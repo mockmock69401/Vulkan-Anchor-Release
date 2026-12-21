@@ -39,6 +39,7 @@
     "compatibility.codechicken.CCUniformEntryMixin",
     "compatibility.continuity.ContinuityRedirectHandlerM",
     "compatibility.ftbchunks.FtbChunksTaskQueueMixin",
+    "compatibility.ponder.SuperByteBufferInstancingMixin",
     "compatibility.gl.GL11FacadeM",
     "compatibility.gl.GL11M",
     "compatibility.gl.GL12M",

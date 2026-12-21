@@ -22,6 +22,8 @@ public class MixinPlugin implements IMixinConfigPlugin {
     private static final String SCGUNS_DRAW = "(Lnet/minecraft/client/Minecraft;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/ItemStack;)V";
     private static final String SUBSCRIBE_EVENT = "Lnet/neoforged/bus/api/SubscribeEvent;";
     private static final String CREATE_MIXIN_PACKAGE = "net.vulkanmod.mixin.compatibility.create.";
+    private static final String PONDER_INSTANCING_MIXIN = "net.vulkanmod.mixin.compatibility.ponder.SuperByteBufferInstancingMixin";
+    private static final String PONDER_SBB = "net.createmod.catnip.render.ShadeSeparatingSuperByteBuffer";
     private static final String CREATE_MAIN_MENU_SCREEN_MIXIN = CREATE_MIXIN_PACKAGE + "CreateMainMenuScreenMixin";
     private static final String CREATE_MAIN_MENU_SCREEN = "com.simibubi.create.infrastructure.gui.CreateMainMenuScreen";
     private static final String TENSURA_MIXIN_PACKAGE = "net.vulkanmod.mixin.compatibility.tensura.";
@@ -107,6 +109,10 @@ public class MixinPlugin implements IMixinConfigPlugin {
         }
         if (mixinClassName.startsWith(SABLE_MIXIN_PACKAGE)) {
             return SableCompatibilityOptions.mode().enabled() && isSablePresent();
+        }
+        //2026-12-21 (Create instancing prototype): only on Ponder's buffer, a @Pseudo target that is absent without Create
+        if (PONDER_INSTANCING_MIXIN.equals(mixinClassName)) {
+            return PONDER_SBB.equals(targetClassName);
         }
         if (mixinClassName.startsWith(CREATE_MIXIN_PACKAGE)) {
             return CREATE_MAIN_MENU_SCREEN_MIXIN.equals(mixinClassName)

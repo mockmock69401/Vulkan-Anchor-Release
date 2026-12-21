@@ -46,7 +46,8 @@ public class GraphicsPipeline extends Pipeline {
                 DeviceManager.maxTessellationPatchSize());
 
         try (var construction = new ResourceRollback()) {
-            this.vertexInputDescription = new VertexInputDescription(this.vertexFormat);
+            this.vertexInputDescription = new VertexInputDescription(this.vertexFormat, builder.instanceStride, builder.instanceFormats,
+                    builder.instanceOffsets);
             construction.add(this.vertexInputDescription::cleanUp);
             createDescriptorSetLayout();
             construction.add(() -> vkDestroyDescriptorSetLayout(DeviceManager.vkDevice, descriptorSetLayout, null));
@@ -301,11 +302,40 @@ public class GraphicsPipeline extends Pipeline {
         private boolean closed;
 
         VertexInputDescription(VertexFormat vertexFormat) {
+            this(vertexFormat, 0, null, null);
+        }
+
+        /**
+         * With instanceStride > 0, per-instance inputs at binding 1 (VK_VERTEX_INPUT_RATE_INSTANCE) after the vertex format's locations:
+         * VkFormats and offsets (CreateInstancing).
+         */
+        VertexInputDescription(VertexFormat vertexFormat, int instanceStride, int[] instanceFormats, int[] instanceOffsets) {
             try (var construction = new ResourceRollback()) {
-                this.bindingDescriptions = getBindingDescription(vertexFormat);
-                construction.add(() -> MemoryUtil.memFree(this.bindingDescriptions));
-                this.attributeDescriptions = getAttributeDescriptions(vertexFormat);
-                construction.add(() -> MemoryUtil.memFree(this.attributeDescriptions));
+                if (instanceStride <= 0) {
+                    this.bindingDescriptions = getBindingDescription(vertexFormat);
+                    construction.add(() -> MemoryUtil.memFree(this.bindingDescriptions));
+                    this.attributeDescriptions = getAttributeDescriptions(vertexFormat);
+                    construction.add(() -> MemoryUtil.memFree(this.attributeDescriptions));
+                } else {
+                    VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(2);
+                    this.bindingDescriptions = bindings;
+                    construction.add(() -> MemoryUtil.memFree(bindings));
+                    bindings.get(0).binding(0).stride(vertexFormat.getVertexSize()).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
+                    bindings.get(1).binding(1).stride(instanceStride).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
+
+                    VkVertexInputAttributeDescription.Buffer base = getAttributeDescriptions(vertexFormat);
+                    int n = base.remaining();
+                    VkVertexInputAttributeDescription.Buffer all = VkVertexInputAttributeDescription.calloc(n + instanceFormats.length);
+                    this.attributeDescriptions = all;
+                    construction.add(() -> MemoryUtil.memFree(all));
+                    for (int i = 0; i < n; i++) {
+                        all.get(i).set(base.get(i));
+                    }
+                    MemoryUtil.memFree(base);
+                    for (int i = 0; i < instanceFormats.length; i++) {
+                        all.get(n + i).binding(1).location(n + i).format(instanceFormats[i]).offset(instanceOffsets[i]);
+                    }
+                }
                 construction.commit();
             }
         }
