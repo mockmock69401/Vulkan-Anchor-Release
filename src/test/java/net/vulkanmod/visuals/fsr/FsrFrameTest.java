@@ -158,6 +158,20 @@ class FsrFrameTest {
         assertTrue(s.generated());
     }
 
+    /** 2026-12-21: the generation destroys the views of the last frame's prepare, so the game waits for that frame right before it, and only then. */
+    @Test void theLastFrameIsWaitedForRightBeforeEachGeneration() {
+        FsrFrame.Sequencer s = new FsrFrame.Sequencer(1);
+        Recorder api = new Recorder();
+        List<Integer> callsBefore = new java.util.ArrayList<>();
+        s.beforeGeneration = () -> callsBefore.add(api.calls.size());
+        run(s, api, frame(true, null, false, 0));
+        assertEquals(1, callsBefore.size());
+        assertEquals(GENERATE, api.calls.get(callsBefore.get(0)).type());
+        run(s, api, frame(true, "screen", false, 16_000_000));
+        run(s, api, frame(false, FsrCapture.NOT_CAPTURED, false, 32_000_000));
+        assertEquals(1, callsBefore.size(), "no generation, no wait");
+    }
+
     @Test void cameraCutSetsResetOnce() {
         FsrFrame.Sequencer s = new FsrFrame.Sequencer(1);
         Recorder api = new Recorder();

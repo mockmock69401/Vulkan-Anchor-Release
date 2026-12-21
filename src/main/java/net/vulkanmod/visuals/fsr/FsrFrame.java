@@ -53,6 +53,7 @@ public final class FsrFrame {
 
     static {
         SEQUENCER.beforeReconfigure = FsrSwapchain::quiescePresents;
+        SEQUENCER.beforeGeneration = () -> Renderer.getInstance().waitForEarlierFrame(1);
     }
     private static final boolean PILOT = System.getProperty(VisualsPilot.PROPERTY) != null;
     private static long nextPilotLogNs;
@@ -187,6 +188,13 @@ public final class FsrFrame {
          */
         Runnable beforeReconfigure = () -> {
         };
+        /**
+         * 2026-12-21: called right before the generation is dispatched. FSR's backend destroys the image views of the context's job three
+         * jobs earlier at the end of each; a frame has two (prepare, generation), so the generation destroys the views the last frame's
+         * prepare used, and that frame must have finished (VUID-vkDestroyImageView-imageView-01026 at the default queue of 2).
+         */
+        Runnable beforeGeneration = () -> {
+        };
         //the pilot's debug drawings and generated-only presents (pilotDebug); 0 and false otherwise
         volatile int debugFlags;
         volatile boolean onlyPresentGenerated;
@@ -301,6 +309,7 @@ public final class FsrFrame {
             long present = FfxStructs.resource(stack, f.presentImage(), FfxStructs.RESOURCE_TYPE_TEXTURE2D, f.presentFormat(),
                     f.displayWidth(), f.displayHeight(), 1, 1, 0, FfxStructs.RESOURCE_USAGE_READ_ONLY, FfxStructs.RESOURCE_STATE_PIXEL_COMPUTE_READ);
             long dispatch = FfxStructs.dispatchFrameGeneration(stack, commandList, present, output, reset, f.displayWidth(), f.displayHeight(), id);
+            beforeGeneration.run();
             FfxApi.check(api.dispatch(f.frameGenerationContext(), dispatch), "ffxDispatch (frame generation)");
             generatedLast = true;
             generated++;

@@ -252,6 +252,7 @@ public class VulkanImage {
                     (int) (stagingBuffer.getOffset() + (unpackRowLength * unpackSkipRows + unpackSkipPixels) * this.formatSize), unpackRowLength, height);
         }
 
+        DeviceManager.getGraphicsQueue().uploaded(this, commandBuffer);
         long fence = DeviceManager.getGraphicsQueue().endIfNeeded(commandBuffer);
         if (fence != VK_NULL_HANDLE)
 
