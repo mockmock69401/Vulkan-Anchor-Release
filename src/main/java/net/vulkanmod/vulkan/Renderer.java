@@ -300,7 +300,8 @@ public class Renderer {
         pacedFrame = FrameGen.paced();
 
         //FSR design 4.4 (final review I2): FSR's backend keeps the views of the resources a frame gives it for FFX_MAX_QUEUED_FRAMES (4)
-        // of its GPU jobs, two per real frame: while FSR's swapchain is live, at most two real frames are in flight
+        // of its GPU jobs, two per real frame: while FSR's swapchain is live, at most two real frames are in flight (and the second job,
+        // the generation, waits for the last frame too: FsrFrame's beforeGeneration)
         if (framesNum > 2 && net.vulkanmod.visuals.fsr.FsrSwapchain.live()) {
             vkWaitForFences(device, inFlightFences.get((currentFrame + framesNum - 2) % framesNum), true, VUtil.UINT64_MAX);
         }
@@ -1590,6 +1591,15 @@ public class Renderer {
     public static void popPushDebugSection(String s) {
         popDebugSection();
         pushDebugSection(s);
+    }
+
+    /**
+     * 2026-12-21: while a frame records, waits until the frame submitted back frames before it has finished on the GPU. Does nothing when
+     * the queue is no deeper than back (beginFrame waited for that frame already).
+     */
+    public void waitForEarlierFrame(int back) {
+        if (back >= framesNum) return;
+        vkWaitForFences(device, inFlightFences.get((currentFrame + framesNum - back) % framesNum), true, VUtil.UINT64_MAX);
     }
 
     public static int getFramesNum() {

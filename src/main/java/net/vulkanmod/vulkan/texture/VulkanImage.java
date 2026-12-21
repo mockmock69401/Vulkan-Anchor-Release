@@ -304,6 +304,7 @@ public class VulkanImage {
             if (mipLevel == 0) this.rowsBottomUp = false;
         }
 
+        DeviceManager.getGraphicsQueue().uploaded(this, commandBuffer);
         long fence = DeviceManager.getGraphicsQueue().endIfNeeded(commandBuffer);
         if (fence != VK_NULL_HANDLE)
 

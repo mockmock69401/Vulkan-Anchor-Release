@@ -345,6 +345,8 @@ public final class FsrUpscale {
                     jitterPixels[0], jitterPixels[1], renderW, renderH, renderW, renderH, displayWidth, displayHeight, sharpness > 0, sharpness,
                     frameMs, reset, INFINITE_NEAR, near, FsrFrame.fovY(now.projection()), 1f,
                     DISPATCH_FLAGS | (VisualsConfig.fsrDebugView ? FfxStructs.UPSCALE_FLAG_DRAW_DEBUG_VIEW : 0)));
+            //2026-12-21: the dispatch destroys the image views of the one three frames back (FsrFrame's beforeGeneration; one job a frame here)
+            Renderer.getInstance().waitForEarlierFrame(3);
             FfxApi.check(api.dispatch(context, desc), "ffxDispatch (upscale)");
 
             output.transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,

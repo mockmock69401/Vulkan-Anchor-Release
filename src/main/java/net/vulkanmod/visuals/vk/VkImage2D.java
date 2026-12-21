@@ -113,6 +113,7 @@ public final class VkImage2D {
 
     /** Moves every mip level from the tracked layout to newLayout. */
     public void transition(VkCommandBuffer cmd, int newLayout, int srcStages, int srcAccess, int dstStages, int dstAccess) {
+        this.tick();
         this.barrier(cmd, this.layout.current(), newLayout, srcStages, srcAccess, dstStages, dstAccess);
     }
 
@@ -123,10 +124,19 @@ public final class VkImage2D {
 
     /** A render pass left the image in newLayout (its finalLayout): track it without recording a barrier. */
     public void assumeLayout(int newLayout) {
+        this.record(newLayout);
+    }
+
+    /**
+     * 2026-12-21: settles the finished and dropped frames first, so an image nobody ticks (the reflections' sky map, FSR's inputs, frame
+     * generation's world copies) no longer keeps every transition it ever made.
+     */
+    private void record(int newLayout) {
+        this.tick();
         this.layout.recorded(VkFrames.serial(), newLayout);
     }
 
-    /** Call when a frame starts recording: transitions of a dropped frame are undone. */
+    /** Transitions of a dropped frame are undone, those of finished frames forgotten. Call when a frame starts recording if layout() is read. */
     public void tick() {
         this.layout.tick(VkFrames.completedSerial(), VkFrames::isDropped);
     }
@@ -139,7 +149,7 @@ public final class VkImage2D {
             b.subresourceRange().set(this.aspect, 0, this.levels, 0, 1);
             vkCmdPipelineBarrier(cmd, srcStages, dstStages, 0, null, null, b);
         }
-        this.layout.recorded(VkFrames.serial(), newLayout);
+        this.record(newLayout);
     }
 
     /** Only once no submitted frame can still use it. 2026-10-30 (audit): a second call does nothing. */
