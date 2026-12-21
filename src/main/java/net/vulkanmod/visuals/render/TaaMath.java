@@ -22,13 +22,14 @@ import org.joml.Vector4f;
  * the previous frame's clip space: P_prev * MV_prev * T(camera_now - camera_prev) * MV_now^-1.
  */
 public final class TaaMath {
-    /** The jitter sequence length: TaaJitter repeats every JITTER_PHASES frames. */
-    public static final int JITTER_PHASES = 8;
+    /** The jitter sequence length: TaaJitter repeats every JITTER_PHASES frames. 2026-12-21: 2 (TaaJitter), was 8 Halton points. */
+    public static final int JITTER_PHASES = 2;
     /**
-     * The width of the jitter pattern in pixels (1: the offsets span one whole pixel). 2026-10-28: 0.5, half the box the history
-     * averages over (with SHARPEN_TAA 1.2 the canopy's detail 13.8 -> 16.7, Complementary Reimagined 20.9).
+     * The width of the jitter pattern in pixels on each axis (1: the offsets span one whole pixel). 2026-10-28: 0.5, half the box the
+     * history averages over (with SHARPEN_TAA 1.2 the canopy's detail 13.8 -> 16.7, Complementary Reimagined 20.9). 2026-12-21: 0.25
+     * between TaaJitter's two phases (the far shore standing still: 0.66 frame-to-frame change at 0.25, 0.78 at 0.5).
      */
-    public static final float JITTER_SCALE = 0.5f;
+    public static final float JITTER_SCALE = 0.25f;
     /** The current frame's share of the result while the image stands still (the rest is history). */
     public static final float CURRENT_WEIGHT = 0.1f;
     /** The current frame's share once the image moves MOTION_RAMP_PIXELS pixels a frame or more (resampled history is softer). */

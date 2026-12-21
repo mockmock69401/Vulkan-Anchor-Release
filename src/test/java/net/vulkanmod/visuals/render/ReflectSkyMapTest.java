@@ -64,6 +64,35 @@ class ReflectSkyMapTest {
         assertEquals(Math.toRadians(20) + 2 * ReflectSkyMap.MARGIN, ReflectSkyMap.window(mixed)[1], 1e-4);
     }
 
+    /**
+     * 2026-12-21: vanilla's view bobbing moves the eye inside the projection (up to about a tenth of a block): the directions stay those
+     * of the unmoved view. They turned upward, and at a step's bottom the window was null and the map went off.
+     */
+    @Test
+    void theViewBobbingsShiftLeavesTheDirectionsAlone() {
+        Matrix4f proj = new Matrix4f().perspective((float) Math.toRadians(70), 16 / 9f, 0.05f, 1000);
+        Matrix4f bobbed = new Matrix4f(proj).translate(0.04f, -0.12f, 0);
+        Matrix4f invView = new Matrix4f().rotateY((float) Math.toRadians(-32)).rotateX((float) Math.toRadians(-27));
+        float[] still = ReflectSkyMap.viewDirections(new Matrix4f(proj).invert(), invView);
+        float[] bob = ReflectSkyMap.viewDirections(bobbed.invert(), invView);
+        for (int i = 0; i < still.length; i += 3) {
+            org.joml.Vector3f a = new org.joml.Vector3f(still[i], still[i + 1], still[i + 2]).normalize();
+            org.joml.Vector3f b = new org.joml.Vector3f(bob[i], bob[i + 1], bob[i + 2]).normalize();
+            assertTrue(a.distance(b) < 1e-3, "direction " + i / 3 + ": " + a + " vs " + b);
+        }
+        assertArrayEquals(ReflectSkyMap.window(still), ReflectSkyMap.window(bob), 1e-3f);
+    }
+
+    /** 2026-12-21: a covered column (a dock) keeps the open surface last seen while near it and above it, so the mirror image does not jump. */
+    @Test
+    void aCoveredColumnKeepsTheOpenSurfaceLastSeen() {
+        assertTrue(ReflectSkyMap.held(62.9, true, 67));
+        assertTrue(!ReflectSkyMap.held(62.9, false, 67));
+        assertTrue(!ReflectSkyMap.held(Double.NaN, true, 67));
+        assertTrue(!ReflectSkyMap.held(62.9, true, 62));
+        assertTrue(Double.isInfinite(ReflectSkyMap.COVERED) && ReflectSkyMap.COVERED < 0);
+    }
+
     @Test
     void theViewDirectionsFollowTheCamerasTurn() {
         Matrix4f invProj = new Matrix4f().perspective((float) Math.toRadians(70), 16 / 9f, 0.05f, 1000).invert();

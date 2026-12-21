@@ -6,6 +6,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 public class CubeModel {
 
@@ -19,6 +20,13 @@ public class CubeModel {
 
     Vector3f[] vertices;
     Vector3f[] transformed = new Vector3f[8];
+
+    /**
+     * 2026-12-21 (net.vulkanmod.compat.MineCellsFlags): the faces with an area, and when to draw only those; null for other cubes. A cube
+     * 0 deep (or wide, or high) has faces of no area, which rasterise nothing.
+     */
+    private ModelPart.Polygon[] facesWithArea;
+    private BooleanSupplier skipFlatFaces;
 
     public void setVertices(int i, int j, float f, float g, float h, float k, float l, float m, float n, float o, float p, boolean bl, float q, float r, Set<Direction> set) {
         this.minX = f;
@@ -112,5 +120,25 @@ public class CubeModel {
     }
 
     public ModelPart.Polygon[] getPolygons() { return this.polygons; }
+
+    /** The faces to draw: without the zero-area ones when skipFlatFacesWhen's condition holds, else all of them. */
+    public ModelPart.Polygon[] drawnPolygons() {
+        return this.skipFlatFaces != null && this.skipFlatFaces.getAsBoolean() ? this.facesWithArea : this.polygons;
+    }
+
+    /** Leave out the faces of no area (a face's area: the cube's two extents across it, grown and as given) while when holds. */
+    public void skipFlatFacesWhen(BooleanSupplier when) {
+        float dx = Math.abs(this.vertices[6].x() - this.vertices[0].x());
+        float dy = Math.abs(this.vertices[6].y() - this.vertices[0].y());
+        float dz = Math.abs(this.vertices[6].z() - this.vertices[0].z());
+        java.util.List<ModelPart.Polygon> kept = new java.util.ArrayList<>(this.polygons.length);
+        for (ModelPart.Polygon p : this.polygons) {
+            Vector3f n = p.normal;
+            float area = Math.abs(n.x()) > 0.5F ? dy * dz : Math.abs(n.y()) > 0.5F ? dx * dz : dx * dy;
+            if (area != 0.0F) kept.add(p);
+        }
+        this.facesWithArea = kept.toArray(new ModelPart.Polygon[0]);
+        this.skipFlatFaces = when;
+    }
 }
 

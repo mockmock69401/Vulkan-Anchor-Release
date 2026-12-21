@@ -10,5 +10,10 @@ public interface RenderSystemAccessor {
     static int[] getShaderTextures() {
         throw new UnsupportedOperationException();
     }
+
+    @Accessor(value = "shaderLightDirections", remap = false)
+    static org.joml.Vector3f[] getShaderLightDirections() {
+        throw new UnsupportedOperationException();
+    }
 }
 

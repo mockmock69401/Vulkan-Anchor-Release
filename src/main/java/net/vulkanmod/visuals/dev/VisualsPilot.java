@@ -411,8 +411,10 @@ public final class VisualsPilot {
                     return 0;
                 }
                 case "screen" -> {
-                    this.pausedByScript = arg.equals("pause");
+                    this.pausedByScript = arg.equals("pause") || arg.equals("pausebare");
                     switch (arg) {
+                        //2026-12-21: paused without the menu (F3+Esc), so no menu blur covers the level in pixel comparisons
+                        case "pausebare" -> mc.setScreen(new net.minecraft.client.gui.screens.PauseScreen(false));
                         case "select" -> mc.setScreen(new SelectWorldScreen(new TitleScreen()));
                         case "title" -> mc.setScreen(new TitleScreen());
                         case "pause" -> mc.pauseGame(false);

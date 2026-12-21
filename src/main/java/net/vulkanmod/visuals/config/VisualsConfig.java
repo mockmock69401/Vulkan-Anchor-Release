@@ -728,6 +728,24 @@ public class VisualsConfig {
      */
     public boolean ftbChunksTaskBudget = true;
     /**
+     * 2026-12-21 (Prominence II's tutorial and overworld;
+     * Experimental > Mod Compatibility): other mods' render work done with less CPU, the picture unchanged (net.vulkanmod.compat; each
+     * only with its mod, independent of the post-process). Spell Blade Next's Magus search once a frame (SpellbladeMagusScan),
+     * Prominent's entrance fog written a vertex in one call (EntranceFogVertices), More Mob Variants' NBT of a mob written once a
+     * client tick (dev.vulkanfix.compat.MobVariantNbt; a change shows at the next tick at the latest).
+     */
+    public boolean compatSpellbladeMagusScan = true;
+    public boolean compatEntranceFogVertices = true;
+    public boolean compatMobVariantNbt = true;
+    /** 2026-12-21 (Experimental > Mod Compatibility): ReactiveMusic's player thread sleeps when idle (ReactiveMusicIdle). */
+    public boolean compatReactiveMusicIdle = true;
+    /**
+     * 2026-12-21 (Experimental > Mod Compatibility): Mine Cells' waving flags
+     * drawn without their zero-area faces (net.vulkanmod.compat.MineCellsFlags). The picture unchanged; only with Mine Cells,
+     * independent of the post-process.
+     */
+    public boolean compatMineCellsFlags = true;
+    /**
      * 2026-11-21: the stars' twinkle (SkyEventMath, skyevents.glsl starTwinkle) and meteors (meteors), each on / off with its strength, and the
      * meteors' amount and brightness (percent of the default; an amount of 100 %: SkyEventMath.METEORS_A_MINUTE a minute).
      */

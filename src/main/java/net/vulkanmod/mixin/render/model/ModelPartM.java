@@ -52,7 +52,7 @@ public class ModelPartM {
             for (ModelPart.Cube cube : this.cubes) {
                 CubeModel cubeModel = ((ModelPartCubeMixed) (Object) cube).getCubeModel();
 
-                ModelPart.Polygon[] polygons = cubeModel.getPolygons();
+                ModelPart.Polygon[] polygons = cubeModel.drawnPolygons();
 
                 cubeModel.transformVertices(matrix4f);
 
@@ -72,7 +72,7 @@ public class ModelPartM {
             for (ModelPart.Cube cube : this.cubes) {
                 CubeModel cubeModel = ((ModelPartCubeMixed) (Object) cube).getCubeModel();
 
-                ModelPart.Polygon[] polygons = cubeModel.getPolygons();
+                ModelPart.Polygon[] polygons = cubeModel.drawnPolygons();
 
                 cubeModel.transformVertices(matrix4f);
 

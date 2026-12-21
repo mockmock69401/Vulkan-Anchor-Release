@@ -218,6 +218,11 @@ public class Drawer {
         return this.debugLineStripIndexBuffer;
     }
 
+    /** This frame's host vertex buffer, which draw() appends to (CreateInstancing appends its instance data). */
+    public VertexBuffer getFrameVertexBuffer() {
+        return this.vertexBuffers[this.currentFrame];
+    }
+
     public UniformBuffer getUniformBuffer() {
         return this.uniformBuffers[this.currentFrame];
     }

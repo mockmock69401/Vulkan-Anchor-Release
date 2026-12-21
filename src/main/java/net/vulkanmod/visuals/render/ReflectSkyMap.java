@@ -39,6 +39,8 @@ public final class ReflectSkyMap {
     static final int GRID = 9;
     /** Blocks under the camera searched for the water's surface; below that the sea level stands in. */
     static final int SEARCH = 96;
+    /** The NDC depths of the two points whose step is a view direction (viewDirections). */
+    static final float NEAR_DEPTH = 0.1f, FAR_DEPTH = 0.9f;
 
     private ReflectSkyMap() {
     }
@@ -75,15 +77,24 @@ public final class ReflectSkyMap {
         return new float[]{(float) (az[after] - MARGIN), (float) span};
     }
 
-    /** The view's directions (camera relative, world space) at GRID x GRID NDC points: invProjection to view space, invView's rotation to world. */
+    /**
+     * The view's directions (camera relative, world space) at GRID x GRID NDC points: invProjection to view space, invView's rotation to world.
+     * 2026-12-21 (walking along a dock in third person): a direction is
+     * the step between two depths on the point's line, not the one point at depth 0.5 seen from the origin. Vanilla's view bobbing moves
+     * the eye inside the projection matrix by up to a tenth of a block, and the point at depth 0.5 is about that far from the eye, so at
+     * the bottom of each step every direction turned upward, the window was null (nothing below the horizon) and the map went off: the
+     * water marched its own clouds for a few frames, fainter, and the mirrored clouds blinked with the steps.
+     */
     public static float[] viewDirections(Matrix4fc invProjection, Matrix4fc invView) {
         float[] out = new float[GRID * GRID * 3];
-        Vector3f v = new Vector3f();
+        Vector3f v = new Vector3f(), near = new Vector3f();
         int k = 0;
         for (int j = 0; j < GRID; j++) {
             for (int i = 0; i < GRID; i++) {
                 float x = -1 + 2f * i / (GRID - 1), y = -1 + 2f * j / (GRID - 1);
-                invProjection.transformProject(x, y, 0.5f, v);
+                invProjection.transformProject(x, y, NEAR_DEPTH, near);
+                invProjection.transformProject(x, y, FAR_DEPTH, v);
+                v.sub(near);
                 invView.transformDirection(v);
                 out[k++] = v.x;
                 out[k++] = v.y;
@@ -99,20 +110,58 @@ public final class ReflectSkyMap {
     }
 
     /**
-     * The water's surface under the camera: the top of the first water block (with none above it) within SEARCH blocks down the camera's
-     * column, else the level's sea level. NaN when the camera is under that surface (it sees no level water from above).
+     * The water's surface under the camera: the top of the first water block within SEARCH blocks down the camera's column, else the
+     * level's sea level. NaN when the camera is under that surface (it sees no level water from above). With open true, COVERED when a
+     * block that is not water comes first (a dock, its posts, the shore): the water under it is no surface the camera sees.
      */
-    public static double surfaceBelow(ClientLevel level, double x, double y, double z) {
+    public static double surfaceBelow(ClientLevel level, double x, double y, double z, boolean open) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         int bx = Mth.floor(x), bz = Mth.floor(z), top = Mth.floor(y);
         for (int by = top; by > top - SEARCH && by >= level.getMinBuildHeight(); by--) {
             FluidState f = level.getFluidState(pos.set(bx, by, bz));
-            if (!f.is(FluidTags.WATER)) continue;
+            if (!f.is(FluidTags.WATER)) {
+                if (open && !level.getBlockState(pos).isAir()) return COVERED;
+                continue;
+            }
             if (by == top) return Double.NaN;//the camera is in the water
             return by + f.getHeight(level, pos);
         }
         double sea = level.getSeaLevel();
         return sea <= y ? sea : Double.NaN;
+    }
+
+    /** surfaceBelow's answer for a column whose first block under the camera is not water. */
+    public static final double COVERED = Double.NEGATIVE_INFINITY;
+    /** Blocks (horizontally) from where an open surface was last seen within which a covered column keeps it. */
+    static final double HOLD = 32;
+    private static java.lang.ref.WeakReference<ClientLevel> heldLevel = new java.lang.ref.WeakReference<>(null);
+    private static double heldY = Double.NaN, heldX, heldZ;
+
+    /**
+     * 2026-12-21 (the same walk): the surface the map mirrors the camera under. The first water down the camera's own column was used,
+     * and walking a dock that was the water under its planks and posts, 1 to 4 blocks below the lake's surface (logged in a test
+     * world: 62.9, 61.9, 59.9, 58.9 within a second), so the map's mirror image jumped up to 8 blocks from step to step. A covered
+     * column keeps the open surface last seen while the camera stays within HOLD blocks of it and above it; without one, the water
+     * under the cover as before.
+     */
+    public static double surface(ClientLevel level, double x, double y, double z) {
+        double found = surfaceBelow(level, x, y, z, true);
+        if (found == COVERED) {
+            boolean near = heldLevel.get() == level && (heldX - x) * (heldX - x) + (heldZ - z) * (heldZ - z) <= HOLD * HOLD;
+            return held(heldY, near, y) ? heldY : surfaceBelow(level, x, y, z, false);
+        }
+        if (!Double.isNaN(found)) {
+            heldLevel = new java.lang.ref.WeakReference<>(level);
+            heldY = found;
+            heldX = x;
+            heldZ = z;
+        }
+        return found;
+    }
+
+    /** Whether a covered column keeps the surface last seen (y, NaN for none): seen near enough and below the camera. */
+    static boolean held(double y, boolean near, double cameraY) {
+        return near && !Double.isNaN(y) && y <= cameraY;
     }
 
     /** The pass's skyMapParams: {first azimuth, span, mirror height, 1 + the frame's parity (0 or 1)} or all 0 (off). */

@@ -27,7 +27,11 @@ public final class CompatGate {
             Map.entry("obe.", "obe"),
             Map.entry("botania.", "botania"),
             Map.entry("resources.ModPack", "fabric-resource-loader-v0"),
-            Map.entry("customitemattributes.", "customitemattributes")
+            Map.entry("customitemattributes.", "customitemattributes"),
+            Map.entry("spellbladenext.", "spellbladenext"),
+            Map.entry("mobvariants.", "moremobvariants"),
+            Map.entry("reactivemusic.", "reactivemusic"),
+            Map.entry("minecells.", "minecells")
     );
 
     /** Forge only: hooks on Forge's ShaderInstance constructor, and fixes for Forge-only mods. */
@@ -37,10 +41,12 @@ public final class CompatGate {
     /**
      * Fabric only: the same hooks on vanilla's constructor, and fixes checked only against these mods' Fabric builds (2026-12-11,
      * Prominence II: TCLayer, Ponder in Create 6.0.8.1, fragmentum, OBE, Botania's Trinkets integration; 2026-12-12: the resource
-     * lookups of Fabric API's mod packs and of the game's own assets, PackListings).
+     * lookups of Fabric API's mod packs and of the game's own assets, PackListings; 2026-12-21: Spell Blade Next 2.3.0's afterimage
+     * handler, More Mob Variants 1.3.1's NBT writes, ReactiveMusic 1.3.5's player loop; Mine Cells 2.0.0's flag model).
      */
     private static final java.util.List<String> FABRIC_ONLY = java.util.List.of("reforged.LegacyShaderRegisterVanillaMixin",
-            "tclayer.", "ponder.", "fragmentum.", "obe.", "botania.", "resources.", "customitemattributes.");
+            "tclayer.", "ponder.", "fragmentum.", "obe.", "botania.", "resources.", "customitemattributes.", "spellbladenext.", "mobvariants.", "reactivemusic.",
+            "minecells.");
 
     /**
      * Not on Fabric until checked there (FABRIC_1.20.1_PLAN.md, Phase 5): fixes for mods whose Fabric builds may differ in the

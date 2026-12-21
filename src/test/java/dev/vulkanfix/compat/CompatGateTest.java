@@ -49,6 +49,34 @@ class CompatGateTest {
         assertFalse(CompatGate.shouldApply("fancymenu.SmoothImageRectFallbackMixin", loaded("vulkanmod")));
     }
 
+    /** 2026-12-21: the Prominence II fixes apply on Fabric with their mods only. */
+    @Test
+    void prominenceFixesNeedTheirModsOnFabric() {
+        Predicate<String> all = id -> true;
+        for (String fix : new String[]{"prominent.EntranceFogVertexMixin", "spellbladenext.MagusScanCarrierMixin",
+                "mobvariants.RendererNbtCarrierMixin", "mobvariants.LayerNbtCarrierMixin", "mobvariants.EntityNbtAccessor",
+                "reactivemusic.PlayerIdleMixin"}) {
+            assertTrue(CompatGate.shouldApply(fix, all, "fabric"), fix);
+        }
+        assertFalse(CompatGate.shouldApply("spellbladenext.MagusScanCarrierMixin", all, "forge"));
+        assertFalse(CompatGate.shouldApply("spellbladenext.MagusScanCarrierMixin", loaded("vulkanmod"), "fabric"));
+        assertTrue(CompatGate.shouldApply("spellbladenext.MagusScanCarrierMixin", loaded("vulkanmod", "spellbladenext"), "fabric"));
+        assertFalse(CompatGate.shouldApply("prominent.EntranceFogVertexMixin", loaded("vulkanmod"), "fabric"));
+        assertFalse(CompatGate.shouldApply("mobvariants.EntityNbtAccessor", loaded("vulkanmod"), "fabric"));
+        assertTrue(CompatGate.shouldApply("mobvariants.EntityNbtAccessor", loaded("vulkanmod", "moremobvariants"), "fabric"));
+        assertFalse(CompatGate.shouldApply("mobvariants.RendererNbtCarrierMixin", all, "forge"));
+        assertFalse(CompatGate.shouldApply("reactivemusic.PlayerIdleMixin", loaded("vulkanmod"), "fabric"));
+        assertTrue(CompatGate.shouldApply("reactivemusic.PlayerIdleMixin", loaded("vulkanmod", "reactivemusic"), "fabric"));
+    }
+
+    /** 2026-12-21: Mine Cells' flag model fix applies on Fabric with Mine Cells only. */
+    @Test
+    void mineCellsFlagFixNeedsMineCellsOnFabric() {
+        assertTrue(CompatGate.shouldApply("minecells.FlagModelMixin", loaded("vulkanmod", "minecells"), "fabric"));
+        assertFalse(CompatGate.shouldApply("minecells.FlagModelMixin", loaded("vulkanmod"), "fabric"));
+        assertFalse(CompatGate.shouldApply("minecells.FlagModelMixin", id -> true, "forge"));
+    }
+
     @Test
     void mixinWithoutModPrefixNeedsOnlyVulkanMod() {
         assertTrue(CompatGate.shouldApply("misc.Anything", loaded("vulkanmod")));

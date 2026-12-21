@@ -45,5 +45,18 @@ public final class VulkanfixMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+        //2026-12-21: Spell Blade Next's afterimage handler, merged into LevelRenderer before this carrier, gets the Magus scan gate
+        if (mixinClassName.endsWith(".spellbladenext.MagusScanCarrierMixin")) {
+            int gated = MergedHandlerGate.gate(targetClass, MergedHandlerGate.SPELLBLADE_MIXIN, MergedHandlerGate.SPELLBLADE_HANDLER,
+                    MergedHandlerGate.SPELLBLADE_GATE);
+            org.slf4j.LoggerFactory.getLogger("vulkanfix").info("[vulkanfix] Spell Blade Next's Magus afterimage handler gated: {} method(s)", gated);
+        }
+        //2026-12-21: More Mob Variants' NBT writes in its renderer hooks (merged into the renderers) and in its own layers
+        if (mixinClassName.endsWith(".mobvariants.RendererNbtCarrierMixin") || mixinClassName.endsWith(".mobvariants.LayerNbtCarrierMixin")) {
+            boolean own = mixinClassName.endsWith(".LayerNbtCarrierMixin");
+            int rewritten = MergedHandlerGate.redirectNbtCalls(targetClass,
+                    own ? m -> true : MergedHandlerGate.mergedFromPackage(MergedHandlerGate.MOB_VARIANTS_MIXINS), MobVariantNbt.OWNER);
+            org.slf4j.LoggerFactory.getLogger("vulkanfix").info("[vulkanfix] More Mob Variants' NBT writes in {}: {} call(s)", targetClassName, rewritten);
+        }
     }
 }

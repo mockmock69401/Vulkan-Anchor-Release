@@ -164,11 +164,14 @@ public final class VisualsOptionLayout {
     /** The FSR upscaling block. */
     public static final String UPSCALING_BLOCK = "upscaling";
 
-    /** Whether item follows the post-process master switch (every item but the switch itself, frame generation and upscaling). */
+    /**
+     * Whether item follows the post-process master switch (every item but the switch itself, frame generation, upscaling and the Mod
+     * Compatibility block's settings).
+     */
     public static boolean followsMasterSwitch(Item item) {
         return !item.key().equals(ENABLED) && !item.key().equals(FRAME_GENERATION) && !item.key().equals(FSR_FRAME_GENERATION)
                 && !item.key().equals(FSR_UPSCALING) && !item.key().equals(FSR_SHARPNESS)
-                && !item.key().equals(ExperimentalFeatures.FTB_CHUNKS_TASK_BUDGET);
+                && !ExperimentalFeatures.isCompat(item.key());
     }
 
     /** 2026-12-06: the optimisation page (anti-aliasing, upscaling, frame generation). */

@@ -7,15 +7,18 @@ import org.joml.Matrix4f;
  * projection by a fraction of a pixel in screen space (clip x += jx * w, y += jy * w, i.e. a translation pre-multiplied onto
  * the projection), so successive frames sample each pixel at different points and VkTaa's history integrates them.
  *
- * <p>The offsets are the first {@link TaaMath#JITTER_PHASES} points of the Halton sequence in bases 2 and 3 (Halton 1960, "On
- * the efficiency of certain quasi-random sequences of points in evaluating multi-dimensional integrals"; used for TAA jitter
- * by Karis 2014, "High Quality Temporal Supersampling", SIGGRAPH), shifted so that their mean over one period is exactly 0.
+ * <p>2026-12-21 (standing still on a dock, far blocks trembled): two phases on the anti-diagonal, {@link TaaMath#JITTER_SCALE} of a pixel apart, taken in turn (the two sample positions of
+ * SMAA T2x, Jimenez et al. 2012). The eight Halton (2, 3) points before moved slowly from frame to frame, and the history's
+ * exponential blend passes a slow wobble through far more than one that turns every frame (CURRENT_WEIGHT 0.1: about 14% of the
+ * eight-phase cycle's first harmonic against 5% at the frame rate's half). Standing still in a test world, the far shore's
+ * frame-to-frame change was 1.59 (11% of its pixels over 4 levels) with the eight phases, 0.66 (2.3%) with these, 0.06 unjittered;
+ * moving, edges and leaves looked the same.
  *
  * <p>Clean code calls {@link #setActive} once per frame; the mixin calls {@link #apply} on the level's projection, which reads
  * the flag set by the frame before. Render thread only.
  */
 public final class TaaJitter {
-    private static final float[][] OFFSETS = sequence(TaaMath.JITTER_PHASES);
+    private static final float[][] OFFSETS = sequence();
     private static volatile boolean active;
     private static int phase;
     //FSR upscaling (2026-12-01 prototype): while positive, the jitter follows FSR's sequence of this many phases instead of TAA's
@@ -51,35 +54,10 @@ public final class TaaJitter {
         return new float[]{o[0], o[1]};
     }
 
-    /** The radical inverse of i in the given base (the Halton sequence's i-th coordinate), in [0, 1). */
-    static double radicalInverse(int i, int base) {
-        double inv = 1.0 / base, f = inv, r = 0;
-        while (i > 0) {
-            r += f * (i % base);
-            i /= base;
-            f *= inv;
-        }
-        return r;
-    }
-
-    /** Halton (2, 3) points 1..n, minus their mean: a zero-mean pattern inside the pixel. */
-    static float[][] sequence(int n) {
-        double[][] d = new double[n][2];
-        double mx = 0, my = 0;
-        for (int i = 0; i < n; i++) {
-            d[i][0] = radicalInverse(i + 1, 2);
-            d[i][1] = radicalInverse(i + 1, 3);
-            mx += d[i][0];
-            my += d[i][1];
-        }
-        mx /= n;
-        my /= n;
-        float[][] out = new float[n][2];
-        for (int i = 0; i < n; i++) {
-            out[i][0] = (float) ((d[i][0] - mx) * TaaMath.JITTER_SCALE);
-            out[i][1] = (float) ((d[i][1] - my) * TaaMath.JITTER_SCALE);
-        }
-        return out;
+    /** The JITTER_PHASES (two) offsets: opposite points on the anti-diagonal, JITTER_SCALE of a pixel apart on each axis (mean 0). */
+    static float[][] sequence() {
+        float h = TaaMath.JITTER_SCALE / 2;
+        return new float[][]{{h, -h}, {-h, h}};
     }
 
     /**

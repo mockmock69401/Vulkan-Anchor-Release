@@ -39,6 +39,11 @@ public final class ExperimentalFeatures {
     public static final List<String> PAGE_BLOCKS = List.of(INTERACTION, COMPAT);
     /** 2026-11-23: FTB Chunks' map tasks under a time budget (FtbChunksTaskBudget); not tied to the post-process switch. */
     public static final String FTB_CHUNKS_TASK_BUDGET = "ftb_chunks_task_budget";
+    /** 2026-12-21: the Prominence II fixes (SpellbladeMagusScan, EntranceFogVertices, MobVariantNbt); like FTB's, not tied to the post-process. */
+    public static final String SPELLBLADE_MAGUS_SCAN = "compat_spellblade_magus_scan", ENTRANCE_FOG_VERTICES = "compat_entrance_fog_vertices",
+            MOB_VARIANT_NBT = "compat_mob_variant_nbt", REACTIVE_MUSIC_IDLE = "compat_reactive_music_idle";
+    /** 2026-12-21: Mine Cells' flags drawn without their zero-area faces (MineCellsFlags); like FTB's, not tied to the post-process. */
+    public static final String MINE_CELLS_FLAGS = "compat_mine_cells_flags";
 
     /** A setting on the page: its block, the layout item, and the config field's reader and writer (in the item's units). */
     public record Entry(String block, Item item, ToIntFunction<VisualsConfig> get, ObjIntConsumer<VisualsConfig> set) {
@@ -100,7 +105,18 @@ public final class ExperimentalFeatures {
             percent(CLOUDS, "cloud_level_spread", 0, CloudLevelMath.SPREAD_MAX, Impact.LOW, "far_clouds",
                     c -> c.cloudLevelSpread, (c, v) -> c.cloudLevelSpread = v),
             //2026-11-23: other mods' work spread so it does not stall one frame (net.vulkanmod.compat; each only with its mod)
-            toggle(COMPAT, FTB_CHUNKS_TASK_BUDGET, Impact.NONE, null, c -> c.ftbChunksTaskBudget, (c, on) -> c.ftbChunksTaskBudget = on));
+            toggle(COMPAT, FTB_CHUNKS_TASK_BUDGET, Impact.NONE, null, c -> c.ftbChunksTaskBudget, (c, on) -> c.ftbChunksTaskBudget = on),
+            //2026-12-21 (Prominence II's tutorial and overworld): Spell Blade Next's Magus search, Prominent's entrance fog
+            // (net.vulkanmod.compat; the picture unchanged), More Mob Variants' NBT once a tick (dev.vulkanfix.compat.MobVariantNbt)
+            toggle(COMPAT, SPELLBLADE_MAGUS_SCAN, Impact.NONE, null, c -> c.compatSpellbladeMagusScan,
+                    (c, on) -> c.compatSpellbladeMagusScan = on),
+            toggle(COMPAT, ENTRANCE_FOG_VERTICES, Impact.NONE, null, c -> c.compatEntranceFogVertices,
+                    (c, on) -> c.compatEntranceFogVertices = on),
+            toggle(COMPAT, MOB_VARIANT_NBT, Impact.NONE, null, c -> c.compatMobVariantNbt, (c, on) -> c.compatMobVariantNbt = on),
+            //2026-12-21 (Prominence II's game tick): ReactiveMusic's player thread no longer spins a core (net.vulkanmod.compat.ReactiveMusicIdle)
+            toggle(COMPAT, REACTIVE_MUSIC_IDLE, Impact.NONE, null, c -> c.compatReactiveMusicIdle, (c, on) -> c.compatReactiveMusicIdle = on),
+            //2026-12-21 (Prominence II's tutorial tavern): Mine Cells' waving flags (net.vulkanmod.compat.MineCellsFlags; the picture unchanged)
+            toggle(COMPAT, MINE_CELLS_FLAGS, Impact.NONE, null, c -> c.compatMineCellsFlags, (c, on) -> c.compatMineCellsFlags = on));
 
     private ExperimentalFeatures() {
     }
@@ -162,6 +178,12 @@ public final class ExperimentalFeatures {
             if (items.stream().anyMatch(i -> i.key().equals(g.first()))) groups.add(g);
         }
         return List.copyOf(groups);
+    }
+
+    /** Whether key is a setting of the Mod Compatibility block: other mods' work, which does not follow the post-process switch. */
+    public static boolean isCompat(String key) {
+        Entry e = byKey(key);
+        return e != null && e.block().equals(COMPAT);
     }
 
     /** The entry behind key, or null. */
