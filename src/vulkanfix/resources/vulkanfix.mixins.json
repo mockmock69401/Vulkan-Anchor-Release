@@ -29,6 +29,7 @@
     "reforged.ScreenshotSizeMixin",
     "xaero.minimap.MinimapFramebufferLayoutMixin",
     "xaero.worldmap.WorldMapFramebufferLayoutMixin",
+    "ponder.SuperByteBufferInstancingMixin",
     "reforged.QuickPlayJoinMixin",
     "reforged.RenderedBufferAccessor",
     "reforged.BufferUploaderReleaseMixin",

@@ -550,6 +550,17 @@ public abstract class Pipeline {
 
         RenderPass renderPass;
 
+        int instanceStride;
+        int[] instanceFormats, instanceOffsets;
+
+        /** Per-instance inputs at binding 1 (stride bytes each), at the locations after the vertex format's: VkFormats and offsets. */
+        public Builder instanced(int stride, int[] formats, int[] offsets) {
+            this.instanceStride = stride;
+            this.instanceFormats = formats;
+            this.instanceOffsets = offsets;
+            return this;
+        }
+
         public Builder(VertexFormat vertexFormat, String path) {
             this.vertexFormat = vertexFormat;
             this.shaderPath = path;

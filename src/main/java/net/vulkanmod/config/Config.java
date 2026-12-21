@@ -28,6 +28,10 @@ public class Config {
     public boolean indirectDraw = true;
 
     public boolean uniqueOpaqueLayer = true;
+    /** PROTOTYPE (2026-12-21): Create's rotating parts drawn as GPU instances of their template meshes (CreateInstancing). */
+    public boolean createInstancing = true;
+    /** PROTOTYPE: and drawn once at the end of the block entities (or before a sorted batch), not at each batch break. */
+    public boolean createInstancingDefer = true;
     public boolean entityCulling = true;
     public boolean blockEntityCulling = true;
     public boolean leavesCulling = true;

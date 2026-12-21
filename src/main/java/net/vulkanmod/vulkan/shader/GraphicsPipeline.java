@@ -24,6 +24,9 @@ public class GraphicsPipeline extends Pipeline {
     private final Object2LongMap<PipelineState> graphicsPipelines = new Object2LongOpenHashMap<>();
 
     private final VertexFormat vertexFormat;
+    //Per-instance inputs (binding 1, VK_VERTEX_INPUT_RATE_INSTANCE) after the vertex format's locations: 0 when there are none
+    private final int instanceStride;
+    private final int[] instanceFormats, instanceOffsets;
 
     private long vertShaderModule = 0;
     private long fragShaderModule = 0;
@@ -35,6 +38,9 @@ public class GraphicsPipeline extends Pipeline {
         this.imageDescriptors = builder.imageDescriptors;
         this.pushConstants = builder.pushConstants;
         this.vertexFormat = builder.vertexFormat;
+        this.instanceStride = builder.instanceStride;
+        this.instanceFormats = builder.instanceFormats;
+        this.instanceOffsets = builder.instanceOffsets;
 
         createDescriptorSetLayout();
         createPipelineLayout();
@@ -83,8 +89,12 @@ public class GraphicsPipeline extends Pipeline {
 
             VkPipelineVertexInputStateCreateInfo vertexInputInfo = VkPipelineVertexInputStateCreateInfo.calloc(stack);
             vertexInputInfo.sType(VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO);
-            vertexInputInfo.pVertexBindingDescriptions(getBindingDescription(vertexFormat));
-            vertexInputInfo.pVertexAttributeDescriptions(getAttributeDescriptions(vertexFormat));
+            if (this.instanceStride > 0) {
+                setInstancedInput(vertexInputInfo, stack);
+            } else {
+                vertexInputInfo.pVertexBindingDescriptions(getBindingDescription(vertexFormat));
+                vertexInputInfo.pVertexAttributeDescriptions(getAttributeDescriptions(vertexFormat));
+            }
 
                                        
 
@@ -219,6 +229,25 @@ public class GraphicsPipeline extends Pipeline {
     private void createShaderModules(SPIRVUtils.SPIRV vertSpirv, SPIRVUtils.SPIRV fragSpirv) {
         this.vertShaderModule = createShaderModule(vertSpirv.bytecode());
         this.fragShaderModule = createShaderModule(fragSpirv.bytecode());
+    }
+
+    /** The vertex format at binding 0 per vertex, then the instance inputs at binding 1 per instance, at the next locations. */
+    private void setInstancedInput(VkPipelineVertexInputStateCreateInfo info, MemoryStack stack) {
+        VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(2, stack);
+        bindings.get(0).binding(0).stride(vertexFormat.getVertexSize()).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
+        bindings.get(1).binding(1).stride(this.instanceStride).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
+
+        VkVertexInputAttributeDescription.Buffer base = getAttributeDescriptions(vertexFormat);
+        int n = base.remaining();
+        VkVertexInputAttributeDescription.Buffer all = VkVertexInputAttributeDescription.calloc(n + this.instanceFormats.length, stack);
+        for (int i = 0; i < n; i++) {
+            all.get(i).set(base.get(i));
+        }
+        for (int i = 0; i < this.instanceFormats.length; i++) {
+            all.get(n + i).binding(1).location(n + i).format(this.instanceFormats[i]).offset(this.instanceOffsets[i]);
+        }
+        info.pVertexBindingDescriptions(bindings);
+        info.pVertexAttributeDescriptions(all);
     }
 
     private static VkVertexInputBindingDescription.Buffer getBindingDescription(VertexFormat vertexFormat) {

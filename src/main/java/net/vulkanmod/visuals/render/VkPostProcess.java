@@ -1518,7 +1518,7 @@ public final class VkPostProcess {
         net.minecraft.client.multiplayer.ClientLevel level = mc.level;
         if (level == null || mc.gameRenderer.getMainCamera().getFluidInCamera() != net.minecraft.world.level.material.FogType.NONE) return new float[4];
         net.minecraft.world.phys.Vec3 camera = mc.gameRenderer.getMainCamera().getPosition();
-        double surface = ReflectSkyMap.surfaceBelow(level, camera.x, camera.y, camera.z);
+        double surface = ReflectSkyMap.surface(level, camera.x, camera.y, camera.z);
         float mirror = Double.isNaN(surface) ? Float.NaN : ReflectSkyMap.mirrorY(surface, camera.y);
         return ReflectSkyMap.params(ReflectSkyMap.window(ReflectSkyMap.viewDirections(reflection.invVanillaProjection(), reflection.invView())), mirror, parity);
     }

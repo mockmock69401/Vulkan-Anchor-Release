@@ -482,6 +482,7 @@ public class WorldRenderer {
         //2026-12-08 (shader packs): from here the entity-format draws are the block entities' (every entity batch was flushed
         // before); the level render's "blockentities" profiler section is not where this build's hook sees it
         net.vulkanmod.visuals.shaderpack.PackEntityCapture.blockEntities();
+        net.vulkanmod.compat.create.CreateInstancing.beginBlockEntities();
 
         MultiBufferSource bufferSource = this.renderBuffers.bufferSource();
         VFrustum frustum = this.sectionGraph.getFrustum();
@@ -534,6 +535,7 @@ public class WorldRenderer {
                 }
             }
         }
+        net.vulkanmod.compat.create.CreateInstancing.endBlockEntities();
     }
 
     public void scheduleGraphUpdate() {

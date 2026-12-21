@@ -11,12 +11,40 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(MultiBufferSource.BufferSource.class)
-public class BufferSourceM {
+public class BufferSourceM implements net.vulkanmod.interfaces.FixedBuffersAccess {
+    //Forge's SRG names (the annotation processor maps no field shadows here): fixedBuffers, builder, lastState
+    @org.spongepowered.asm.mixin.Shadow(remap = false)
+    @org.spongepowered.asm.mixin.Final
+    protected java.util.Map<RenderType, com.mojang.blaze3d.vertex.BufferBuilder> f_109905_;
+
+    @org.spongepowered.asm.mixin.Shadow(remap = false)
+    @org.spongepowered.asm.mixin.Final
+    protected com.mojang.blaze3d.vertex.BufferBuilder f_109904_;
+
+    @org.spongepowered.asm.mixin.Shadow(remap = false)
+    protected java.util.Optional<RenderType> f_109906_;
+
+    @Override
+    public java.util.Map<RenderType, com.mojang.blaze3d.vertex.BufferBuilder> vulkanmod$fixedBuffers() {
+        return this.f_109905_;
+    }
+
+    @Override
+    public com.mojang.blaze3d.vertex.BufferBuilder vulkanmod$builder() {
+        return this.f_109904_;
+    }
+
+    @Override
+    public java.util.Optional<RenderType> vulkanmod$lastState() {
+        return this.f_109906_;
+    }
+
     @Unique
     private boolean vulkanMod$endingFullBatch;
 
     @Inject(method = "endBatch()V", at = @At("HEAD"))
     private void vulkanMod$beginGuiEntityFullBatch(CallbackInfo ci) {
+        net.vulkanmod.compat.create.CreateInstancing.drainAll((MultiBufferSource.BufferSource) (Object) this);
         this.vulkanMod$endingFullBatch = vulkanMod$hasDeferredGuiDrawState();
         if (this.vulkanMod$endingFullBatch) {
             vulkanMod$prepareDeferredGuiDrawState();
