@@ -6,6 +6,7 @@ import net.vulkanmod.visuals.vk.VkDescriptorRing;
 import net.vulkanmod.visuals.vk.VkFrames;
 import net.vulkanmod.visuals.vk.VkGpuBuffer;
 import net.vulkanmod.visuals.vk.VkImage2D;
+import net.vulkanmod.visuals.vk.VkOutOfMemoryException;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkBufferMemoryBarrier;
 import org.lwjgl.vulkan.VkClearColorValue;
@@ -64,8 +65,6 @@ final class PackStorage {
     }
 
     private static final long DUMMY_BYTES = 256;
-    /** The most a buffer object may take (Arc asks 96 MB twice). */
-    private static final long MAX_BYTES = 512L << 20;
 
     private final DeferredFree deferred;
     private final Map<Integer, Sized> sizes = new LinkedHashMap<>();
@@ -156,9 +155,14 @@ final class PackStorage {
             VkGpuBuffer old = this.buffers.get(e.getKey());
             if (old != null && !(z.relative() && resized)) continue;
             long bytes = z.relative() ? (long) (z.bytes() * Math.ceil(width * z.scaleX()) * Math.ceil(height * z.scaleY())) : z.bytes();
-            bytes = Math.max(4, Math.min(MAX_BYTES, (bytes + 3) / 4 * 4));
+            bytes = checkedSize(e.getKey(), bytes, VkContext.maxStorageBufferRange());
+            VkGpuBuffer b;
+            try {
+                b = VkGpuBuffer.device(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+            } catch (VkOutOfMemoryException full) {
+                throw new IllegalStateException("bufferObject." + e.getKey() + " needs " + (bytes >> 20) + " MiB, more than the graphics memory has free", full);
+            }
             if (old != null) this.deferred.retire(old::free, VkFrames.serial());
-            VkGpuBuffer b = VkGpuBuffer.device(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
             this.buffers.put(e.getKey(), b);
             this.fresh.add(b);
         }
@@ -180,6 +184,19 @@ final class PackStorage {
             PackVk.GENERAL_VIEWS.add(i.image.sampledView());
             this.freshImages.add(i);
         }
+    }
+
+    /**
+     * The bytes a buffer object takes, whole words. 2026-12-21: never less than the pack asked (it was cut to 512 MiB): the pack's programs
+     * index to the end they asked for, so a size the device cannot bind as one storage buffer stops the pack instead, with the reason.
+     */
+    static long checkedSize(int binding, long bytes, long deviceLimit) {
+        long whole = Math.max(4, (bytes + 3) / 4 * 4);
+        if (whole > deviceLimit) {
+            throw new IllegalStateException("bufferObject." + binding + " needs " + (whole >> 20) + " MiB, this device binds at most "
+                    + (deviceLimit >> 20) + " MiB");
+        }
+        return whole;
     }
 
     /** Outside any render pass, at the frame's start: zeroes new buffers and images, and clears the images that ask it each frame. */

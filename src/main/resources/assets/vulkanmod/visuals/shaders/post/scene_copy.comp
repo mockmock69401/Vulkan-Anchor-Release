@@ -1735,6 +1735,9 @@ void main() {
             }
         }
     }
+    //2026-12-21: held at HALF_SKY_FAR as the history test above and the composite hold their distances: realHazeDistance reaches 72000,
+    // past both rgba16f's largest value (65504) and the test's limit, so the banks near the horizon dropped their history every frame
+    m.w = min(m.w, HALF_SKY_FAR);
     imageStore(skyHalfCloud, p, m);
     //The aurora as the mean of two of the block's pixels (its diagonal), each with the full size's samples and half a step of jitter apart
     // (one direction a texel left coarse curved bands of the march's steps at 1280x720), the rays faded where finer than a texel

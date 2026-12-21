@@ -1,8 +1,10 @@
 package net.vulkanmod.vulkan.queue;
 
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.vulkanmod.vulkan.Synchronization;
 import net.vulkanmod.vulkan.Vulkan;
 import net.vulkanmod.vulkan.memory.MemoryManager;
+import net.vulkanmod.vulkan.texture.VulkanImage;
 import net.vulkanmod.vulkan.util.VUtil;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
@@ -25,6 +27,13 @@ public class GraphicsQueue extends Queue {
      */
     private static final ThreadLocal<Boolean> DEFERRED = ThreadLocal.withInitial(() -> false);
 
+    /**
+     * 2026-12-21: the images uploaded into each thread's open recording. One drawn earlier in the frame and not bound again after its
+     * upload stayed in the transfer layout, and the frame's draws, which run after the uploads, sampled it there
+     * (InvalidImageLayout at the frame's submit).
+     */
+    private static final ThreadLocal<ReferenceOpenHashSet<VulkanImage>> UPLOADED = ThreadLocal.withInitial(ReferenceOpenHashSet::new);
+
     public GraphicsQueue(MemoryStack stack, int familyIndex) {
         super(stack, familyIndex);
     }
@@ -46,6 +55,24 @@ public class GraphicsQueue extends Queue {
         DEFERRED.set(true);
     }
 
+    /** An upload into image was recorded in commandBuffer: if that is the open recording, its submit leaves the image readable. */
+    public void uploaded(VulkanImage image, CommandPool.CommandBuffer commandBuffer) {
+        if (commandBuffer == CURRENT.get()) UPLOADED.get().add(image);
+    }
+
+    /** The images uploaded in the open recording and still in the transfer layout go to the shader read layout at its end. */
+    private static void uploadedToShaderRead(CommandPool.CommandBuffer commandBuffer) {
+        ReferenceOpenHashSet<VulkanImage> images = UPLOADED.get();
+        if (images.isEmpty()) return;
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            for (VulkanImage image : images) {
+                if (image.getId() != VK_NULL_HANDLE && image.getCurrentLayout() == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+                    image.readOnlyLayout(stack, commandBuffer.getHandle());
+            }
+        }
+        images.clear();
+    }
+
     /** Submits the deferred uploads, if any were recorded on this thread (image uploads of the frame: Synchronization.addFrameUpload). */
     public void flushDeferred() {
         if (DEFERRED.get() && CURRENT.get() != null)
@@ -56,6 +83,7 @@ public class GraphicsQueue extends Queue {
     public synchronized long submitCommands(CommandPool.CommandBuffer commandBuffer) {
         if (commandBuffer == CURRENT.get()) {
             //the open recording itself (endRecordingAndSubmit, or a layout change that took it from getCommandBuffer)
+            uploadedToShaderRead(commandBuffer);
             CURRENT.remove();
             DEFERRED.set(false);
         } else {

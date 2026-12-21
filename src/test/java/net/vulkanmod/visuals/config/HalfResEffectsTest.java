@@ -89,6 +89,8 @@ class HalfResEffectsTest {
         assertTrue(copy.contains("layout(binding = 29, rgba16f) uniform readonly restrict image2D skyHalfHistory;"));
         assertTrue(copy.contains("layout(location = 84) uniform mat4 cloudPrevClip;"));
         assertTrue(copy.contains("m = mix(m, last, HALF_SKY_KEEP);"));
+        //2026-12-21: the stored distance stays under the limit the next frame drops history past (it reached 72000 near the horizon)
+        assertTrue(copy.replace("\r\n", "\n").contains("    m.w = min(m.w, HALF_SKY_FAR);\n    imageStore(skyHalfCloud, p, m);\n"));
     }
 
     /** 2026-11-25: the sky pixel takes the far clouds first and marches the aurora only where they leave it showing. */
